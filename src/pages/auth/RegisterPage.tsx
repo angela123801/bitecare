@@ -210,12 +210,18 @@ export default function RegisterPage() {
   return (
     <div
       className="min-h-screen flex items-center justify-center p-4 sm:p-6 relative"
-      style={{ backgroundImage: 'url(/background.jpg)', backgroundSize: 'cover', backgroundPosition: 'center' }}
+      style={{ backgroundImage: 'url(/background.webp)', backgroundSize: 'cover', backgroundPosition: 'center' }}
     >
       <div className="absolute inset-0 bg-black/40" />
       <div className="relative z-10 w-full max-w-lg">
         <div className="text-center mb-5">
-          <img src="/logo.png" alt="BiteCare Logo" className="w-16 h-16 mx-auto mb-2 drop-shadow-lg" />
+          <img
+            src="/logo.png"
+            alt="BiteCare Logo"
+            width={192}
+            height={192}
+            className="w-16 h-16 mx-auto mb-2 drop-shadow-lg"
+          />
           <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-white drop-shadow-md tracking-tight">BiteCare</h1>
           <p className="font-display text-white/85 text-xs sm:text-sm font-semibold mt-1.5 drop-shadow leading-snug max-w-xs mx-auto">
             Animal Bite Management &amp; Monitoring System

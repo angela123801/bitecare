@@ -1,8 +1,33 @@
-const CACHE_NAME = 'bitecare-v2';
+/*
+ * BiteCare service worker.
+ *
+ * Two caching strategies, chosen by what the request is:
+ *
+ *   static assets  (build output under /assets, fonts, icons, images)
+ *                  stale-while-revalidate — answer instantly from cache, then
+ *                  refresh the copy in the background. This is what makes a
+ *                  repeat visit near-instant: the app shell and its chunks come
+ *                  off disk instead of the network.
+ *
+ *   everything else (navigations, and any same-origin API-ish request)
+ *                  network-first with a cache fallback, so a signed-in user
+ *                  always gets fresh records and a new deploy is picked up,
+ *                  but the app still opens when the connection drops.
+ *
+ * Bump CACHE_NAME when the precache list changes.
+ */
+const CACHE_NAME = 'bitecare-v3';
+
+/*
+ * Only assets that are needed offline and are unlikely to change are
+ * precached. The build output is content-hashed and is cached on first use
+ * instead, because its filenames differ on every deploy.
+ */
 const PRECACHE = [
   '/',
   '/manifest.webmanifest',
   '/logo.png',
+  '/background.webp',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/icons/icon-maskable-512.png',
@@ -26,6 +51,16 @@ const PRECACHE = [
   '/step-avoid-remedies.webp',
 ];
 
+/** Content-hashed build output, immutable once written. */
+function isImmutableAsset(url) {
+  return (
+    url.pathname.startsWith('/assets/') ||
+    url.pathname.startsWith('/fonts/') ||
+    url.pathname.startsWith('/icons/') ||
+    /\.(?:webp|png|jpe?g|svg|woff2?|ico)$/.test(url.pathname)
+  );
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
@@ -46,8 +81,6 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Network-first so logged-in users always get fresh data and new app versions;
-// the cache is only a fallback when the network is unavailable.
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
@@ -55,17 +88,37 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
+  // Never cache the service worker itself or the HTML shell: both must be
+  // revalidated so a deploy reaches the user on their next load.
+  if (url.pathname === '/sw.js') return;
+
+  if (isImmutableAsset(url)) {
+    event.respondWith(
+      caches.open(CACHE_NAME).then(async (cache) => {
+        const cached = await cache.match(request);
+        const network = fetch(request)
+          .then((response) => {
+            if (response && response.ok) cache.put(request, response.clone());
+            return response;
+          })
+          .catch(() => cached);
+        // Serve the cached copy immediately when we have one, otherwise wait
+        // for the network.
+        return cached || network;
+      })
+    );
+    return;
+  }
+
   event.respondWith(
     fetch(request)
       .then((response) => {
-        const copy = response.clone();
-        caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+        if (response && response.ok) {
+          const copy = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+        }
         return response;
       })
-      .catch(() =>
-        caches
-          .match(request)
-          .then((cached) => cached || caches.match('/'))
-      )
+      .catch(() => caches.match(request).then((cached) => cached || caches.match('/')))
   );
 });

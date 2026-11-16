@@ -1,91 +1,146 @@
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
-import { AuthProvider } from '@/contexts/AuthContext';
-import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
-import AppLayout from '@/components/layout/AppLayout';
+import { BrowserRouter, Routes, Route, Navigate, Outlet } from 'react-router-dom';
+import { Suspense, lazy } from 'react';
+import { Loader2 } from 'lucide-react';
 
+// Kept eager: the public landing page is what Lighthouse measures as the
+// largest contentful paint on first visit, so splitting it would only add a
+// round trip to the most important screen. It is also tiny, and it no longer
+// drags the Supabase client along — see below.
 import RoleSelectionPage from '@/pages/auth/RoleSelectionPage';
-import MobileRoleSelectionPage from '@/pages/auth/MobileRoleSelectionPage';
-import LoginPage from '@/pages/auth/LoginPage';
-import RegisterPage from '@/pages/auth/RegisterPage';
-import ResetPasswordPage from '@/pages/auth/ResetPasswordPage';
-import DashboardPage from '@/pages/shared/DashboardPage';
-import ProfilePage from '@/pages/shared/ProfilePage';
-import NotificationsPage from '@/pages/shared/NotificationsPage';
-import MapPage from '@/pages/shared/MapPage';
-import EducationPage from '@/pages/shared/EducationPage';
-import FirstAidPage from '@/pages/shared/FirstAidPage';
-import MyReportsPage from '@/pages/user/MyReportsPage';
-import NewReportPage from '@/pages/user/NewReportPage';
-import ReportDetailPage from '@/pages/user/ReportDetailPage';
-import MyVaccinationsPage from '@/pages/user/MyVaccinationsPage';
-import AllReportsPage from '@/pages/admin/AllReportsPage';
-import UserManagementPage from '@/pages/admin/UserManagementPage';
-import CreateAccountPage from '@/pages/admin/CreateAccountPage';
-import FacilityManagementPage from '@/pages/admin/FacilityManagementPage';
-import EducationManagementPage from '@/pages/admin/EducationManagementPage';
-import VaccinationManagementPage from '@/pages/shared/VaccinationManagementPage';
-import AppointmentsPage from '@/pages/shared/AppointmentsPage';
-import AuditLogPage from '@/pages/admin/AuditLogPage';
-import AnalyticsPage from '@/pages/admin/AnalyticsPage';
+
+/*
+ * AuthProvider is loaded on demand rather than at the top of the tree.
+ *
+ * It imports @supabase/supabase-js (about 120 kB) to restore a session. The
+ * landing page and the role picker never sign anyone in or read a session, so
+ * wrapping the whole router in the provider forced every visitor to download
+ * the Supabase client before the first screen could paint. Only the auth
+ * screens and the signed-in area are wrapped, so the client loads with the
+ * first page that can actually use it.
+ */
+const AuthProvider = lazy(() =>
+  import('@/contexts/AuthContext').then((m) => ({ default: m.AuthProvider })),
+);
+
+// Also deferred: it reads the signed-in profile through useAuth, so it can only
+// load after the provider does. Importing it eagerly would pull the Supabase
+// client straight back into the entry bundle.
+const ProtectedRoute = lazy(() =>
+  import('@/components/auth/ProtectedRoute').then((m) => ({ default: m.ProtectedRoute })),
+);
+
+const AppLayout = lazy(() => import('@/components/layout/AppLayout'));
+
+const MobileRoleSelectionPage = lazy(() => import('@/pages/auth/MobileRoleSelectionPage'));
+const LoginPage = lazy(() => import('@/pages/auth/LoginPage'));
+const RegisterPage = lazy(() => import('@/pages/auth/RegisterPage'));
+const ResetPasswordPage = lazy(() => import('@/pages/auth/ResetPasswordPage'));
+const DashboardPage = lazy(() => import('@/pages/shared/DashboardPage'));
+const ProfilePage = lazy(() => import('@/pages/shared/ProfilePage'));
+const NotificationsPage = lazy(() => import('@/pages/shared/NotificationsPage'));
+const MapPage = lazy(() => import('@/pages/shared/MapPage'));
+const EducationPage = lazy(() => import('@/pages/shared/EducationPage'));
+const FirstAidPage = lazy(() => import('@/pages/shared/FirstAidPage'));
+const MyReportsPage = lazy(() => import('@/pages/user/MyReportsPage'));
+const NewReportPage = lazy(() => import('@/pages/user/NewReportPage'));
+const ReportDetailPage = lazy(() => import('@/pages/user/ReportDetailPage'));
+const MyVaccinationsPage = lazy(() => import('@/pages/user/MyVaccinationsPage'));
+const AllReportsPage = lazy(() => import('@/pages/admin/AllReportsPage'));
+const UserManagementPage = lazy(() => import('@/pages/admin/UserManagementPage'));
+const CreateAccountPage = lazy(() => import('@/pages/admin/CreateAccountPage'));
+const FacilityManagementPage = lazy(() => import('@/pages/admin/FacilityManagementPage'));
+const EducationManagementPage = lazy(() => import('@/pages/admin/EducationManagementPage'));
+const VaccinationManagementPage = lazy(() => import('@/pages/shared/VaccinationManagementPage'));
+const AppointmentsPage = lazy(() => import('@/pages/shared/AppointmentsPage'));
+const AuditLogPage = lazy(() => import('@/pages/admin/AuditLogPage'));
+const AnalyticsPage = lazy(() => import('@/pages/admin/AnalyticsPage'));
+
+/**
+ * Shown while a route's code is being fetched. It mirrors the app's existing
+ * loading treatment (centred spinner on the page background) so a slow
+ * connection sees a stable, familiar placeholder instead of a blank screen,
+ * and it reserves the viewport height so nothing below it jumps when the real
+ * page replaces it.
+ */
+function RouteFallback() {
+  return (
+    <div className="min-h-[60vh] flex items-center justify-center">
+      <Loader2 className="w-8 h-8 animate-spin text-primary-500" aria-label="Loading" />
+    </div>
+  );
+}
+
+/** AuthProvider plus the suspense boundary its own code-split needs. */
+function AuthArea() {
+  return (
+    <Suspense fallback={<RouteFallback />}>
+      <AuthProvider>
+        <Outlet />
+      </AuthProvider>
+    </Suspense>
+  );
+}
 
 export default function App() {
   return (
     <BrowserRouter>
-      <AuthProvider>
+      <Suspense fallback={<RouteFallback />}>
         <Routes>
-          {/* Landing page — resident registration first on phones, role picker elsewhere */}
+          {/* Public landing page — no auth state needed, so no Supabase client */}
           <Route path="/" element={<RoleSelectionPage />} />
-          <Route path="/roles" element={<MobileRoleSelectionPage />} />
 
-          {/* Public auth pages */}
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/register" element={<RegisterPage />} />
-          <Route path="/reset-password" element={<ResetPasswordPage />} />
+          {/* Screens that sign a user in, or read the restored session */}
+          <Route element={<AuthArea />}>
+            <Route path="/roles" element={<MobileRoleSelectionPage />} />
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/register" element={<RegisterPage />} />
+            <Route path="/reset-password" element={<ResetPasswordPage />} />
 
-          {/* Protected */}
-          <Route
-            element={
-              <ProtectedRoute>
-                <AppLayout />
-              </ProtectedRoute>
-            }
-          >
-            <Route path="/dashboard" element={<DashboardPage />} />
-            <Route path="/profile" element={<ProfilePage />} />
-            <Route path="/notifications" element={<NotificationsPage />} />
-            <Route path="/map" element={<MapPage />} />
-            <Route path="/education" element={<EducationPage />} />
-            <Route path="/first-aid" element={<FirstAidPage />} />
+            {/* Protected */}
+            <Route
+              element={
+                <ProtectedRoute>
+                  <AppLayout />
+                </ProtectedRoute>
+              }
+            >
+              <Route path="/dashboard" element={<DashboardPage />} />
+              <Route path="/profile" element={<ProfilePage />} />
+              <Route path="/notifications" element={<NotificationsPage />} />
+              <Route path="/map" element={<MapPage />} />
+              <Route path="/education" element={<EducationPage />} />
+              <Route path="/first-aid" element={<FirstAidPage />} />
 
-            {/* User */}
-            <Route path="/my-reports" element={<MyReportsPage />} />
-            <Route path="/reports/new" element={<ProtectedRoute denyRole="super_admin"><NewReportPage /></ProtectedRoute>} />
-            <Route path="/reports/:id" element={<ReportDetailPage />} />
-            <Route path="/my-vaccinations" element={<MyVaccinationsPage />} />
+              {/* User */}
+              <Route path="/my-reports" element={<MyReportsPage />} />
+              <Route path="/reports/new" element={<ProtectedRoute denyRole="super_admin"><NewReportPage /></ProtectedRoute>} />
+              <Route path="/reports/:id" element={<ReportDetailPage />} />
+              <Route path="/my-vaccinations" element={<MyVaccinationsPage />} />
 
-            {/* Health Worker+ */}
-            <Route path="/vaccinations" element={<ProtectedRoute minRole="health_worker"><VaccinationManagementPage /></ProtectedRoute>} />
-            <Route path="/appointments" element={<ProtectedRoute minRole="health_worker"><AppointmentsPage /></ProtectedRoute>} />
-            <Route path="/cases" element={<ProtectedRoute minRole="health_worker"><AllReportsPage detailPath="/cases" title="Case Management" /></ProtectedRoute>} />
-            <Route path="/cases/:id" element={<ProtectedRoute minRole="health_worker"><ReportDetailPage /></ProtectedRoute>} />
+              {/* Health Worker+ */}
+              <Route path="/vaccinations" element={<ProtectedRoute minRole="health_worker"><VaccinationManagementPage /></ProtectedRoute>} />
+              <Route path="/appointments" element={<ProtectedRoute minRole="health_worker"><AppointmentsPage /></ProtectedRoute>} />
+              <Route path="/cases" element={<ProtectedRoute minRole="health_worker"><AllReportsPage detailPath="/cases" title="Case Management" /></ProtectedRoute>} />
+              <Route path="/cases/:id" element={<ProtectedRoute minRole="health_worker"><ReportDetailPage /></ProtectedRoute>} />
 
-            {/* Admin+ */}
-            <Route path="/admin/reports" element={<ProtectedRoute minRole="admin"><AllReportsPage detailPath="/admin/reports" /></ProtectedRoute>} />
-            <Route path="/admin/reports/:id" element={<ProtectedRoute minRole="admin"><ReportDetailPage /></ProtectedRoute>} />
-            <Route path="/admin/users" element={<ProtectedRoute minRole="admin"><UserManagementPage /></ProtectedRoute>} />
-            <Route path="/admin/users/new" element={<ProtectedRoute minRole="health_worker"><CreateAccountPage /></ProtectedRoute>} />
-            <Route path="/admin/facilities" element={<ProtectedRoute minRole="admin"><FacilityManagementPage /></ProtectedRoute>} />
-            <Route path="/admin/education" element={<ProtectedRoute minRole="admin"><EducationManagementPage /></ProtectedRoute>} />
+              {/* Admin+ */}
+              <Route path="/admin/reports" element={<ProtectedRoute minRole="admin"><AllReportsPage detailPath="/admin/reports" /></ProtectedRoute>} />
+              <Route path="/admin/reports/:id" element={<ProtectedRoute minRole="admin"><ReportDetailPage /></ProtectedRoute>} />
+              <Route path="/admin/users" element={<ProtectedRoute minRole="admin"><UserManagementPage /></ProtectedRoute>} />
+              <Route path="/admin/users/new" element={<ProtectedRoute minRole="health_worker"><CreateAccountPage /></ProtectedRoute>} />
+              <Route path="/admin/facilities" element={<ProtectedRoute minRole="admin"><FacilityManagementPage /></ProtectedRoute>} />
+              <Route path="/admin/education" element={<ProtectedRoute minRole="admin"><EducationManagementPage /></ProtectedRoute>} />
 
-            {/* Super Admin */}
-            <Route path="/admin/audit-log" element={<ProtectedRoute minRole="super_admin"><AuditLogPage /></ProtectedRoute>} />
-            <Route path="/admin/analytics" element={<ProtectedRoute minRole="super_admin"><AnalyticsPage /></ProtectedRoute>} />
+              {/* Super Admin */}
+              <Route path="/admin/audit-log" element={<ProtectedRoute minRole="super_admin"><AuditLogPage /></ProtectedRoute>} />
+              <Route path="/admin/analytics" element={<ProtectedRoute minRole="super_admin"><AnalyticsPage /></ProtectedRoute>} />
+            </Route>
           </Route>
 
           {/* Fallback */}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
-      </AuthProvider>
+      </Suspense>
     </BrowserRouter>
   );
 }

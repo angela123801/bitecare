@@ -99,6 +99,9 @@ export default function TopBar({ onMenuClick, unreadCount }: TopBarProps) {
                 <img
                   src={avatarUrl}
                   alt=""
+                  width={32}
+                  height={32}
+                  decoding="async"
                   className="w-full h-full rounded-full object-cover"
                 />
               ) : (

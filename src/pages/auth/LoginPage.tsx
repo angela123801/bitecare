@@ -204,7 +204,7 @@ export default function LoginPage() {
   return (
     <div
       className="min-h-screen flex items-center justify-center p-4 sm:p-6 relative"
-      style={{ backgroundImage: 'url(/background.jpg)', backgroundSize: 'cover', backgroundPosition: 'center' }}
+      style={{ backgroundImage: 'url(/background.webp)', backgroundSize: 'cover', backgroundPosition: 'center' }}
     >
       <div className="absolute inset-0 bg-black/40" />
       <div className="relative z-10 w-full max-w-md">
@@ -218,7 +218,13 @@ export default function LoginPage() {
         </button>
 
         <div className="text-center mb-6">
-          <img src="/logo.png" alt="BiteCare Logo" className="w-20 h-20 mx-auto mb-3 drop-shadow-lg" />
+          <img
+            src="/logo.png"
+            alt="BiteCare Logo"
+            width={192}
+            height={192}
+            className="w-20 h-20 mx-auto mb-3 drop-shadow-lg"
+          />
           <h1 className="font-display text-3xl sm:text-4xl font-extrabold text-white drop-shadow-md tracking-tight">BiteCare</h1>
           <p className="font-display text-white/85 text-sm font-semibold mt-2 drop-shadow max-w-xs mx-auto">
             Animal Bite Management &amp; Monitoring System

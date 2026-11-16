@@ -157,7 +157,7 @@ export default function ResetPasswordPage() {
     <div
       className="min-h-screen flex items-center justify-center p-4 sm:p-6 relative"
       style={{
-        backgroundImage: 'url(/background.jpg)',
+        backgroundImage: 'url(/background.webp)',
         backgroundSize: 'cover',
         backgroundPosition: 'center',
         backgroundRepeat: 'no-repeat',
@@ -167,7 +167,13 @@ export default function ResetPasswordPage() {
 
       <div className="relative z-10 w-full max-w-md">
         <div className="text-center mb-6">
-          <img src="/logo.png" alt="BiteCare Logo" className="w-20 h-20 mx-auto mb-3 drop-shadow-lg" />
+          <img
+            src="/logo.png"
+            alt="BiteCare Logo"
+            width={192}
+            height={192}
+            className="w-20 h-20 mx-auto mb-3 drop-shadow-lg"
+          />
           <h1 className="font-display text-3xl sm:text-4xl font-extrabold text-white drop-shadow-md tracking-tight">BiteCare</h1>
         </div>
 

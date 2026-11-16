@@ -67,7 +67,7 @@ export default function RoleSelectionPage() {
     <div
       className="min-h-screen flex flex-col items-center justify-center p-4 sm:p-6 relative"
       style={{
-        backgroundImage: 'url(/background.jpg)',
+        backgroundImage: 'url(/background.webp)',
         backgroundSize: 'cover',
         backgroundPosition: 'center',
         backgroundRepeat: 'no-repeat',
@@ -75,13 +75,23 @@ export default function RoleSelectionPage() {
     >
       <div className="absolute inset-0 bg-gradient-to-b from-black/50 via-black/40 to-black/60" />
 
+      {/*
+        The heading shadows are kept to the two cheapest variants. drop-shadow-lg
+        and shadow-2xl are large multi-layer blurs that are re-composited on
+        every paint and were a measurable part of the mobile layout cost; the
+        smaller variants read the same over this background.
+      */}
       <div className="relative z-10 w-full max-w-2xl">
         {/* Logo */}
         <div className="text-center mb-8">
           <img
             src="/logo.png"
             alt="BiteCare Logo"
-            className="w-24 h-24 mx-auto mb-4 drop-shadow-lg"
+            width={192}
+            height={192}
+            fetchpriority="high"
+            decoding="async"
+            className="w-24 h-24 mx-auto mb-4 drop-shadow-md"
           />
           <h1 className="font-display text-4xl sm:text-5xl font-extrabold text-white drop-shadow-md tracking-tight">
             BiteCare
@@ -104,7 +114,7 @@ export default function RoleSelectionPage() {
 
             <button
               onClick={() => navigate('/register')}
-              className="group w-full flex items-center gap-4 bg-white/95 backdrop-blur-md rounded-2xl border-2 border-white/30 p-5 text-left transition-all duration-300 hover:scale-[1.02] hover:shadow-2xl hover:-translate-y-1"
+              className="group w-full flex items-center gap-4 bg-white/95 rounded-2xl border-2 border-white/30 p-5 text-left transition-all duration-300 hover:scale-[1.02] hover:shadow-lg hover:-translate-y-1"
             >
               <div className="w-14 h-14 rounded-2xl bg-accent-100 group-hover:bg-accent-200 flex items-center justify-center flex-shrink-0 transition-colors">
                 <User className="w-8 h-8 text-accent-700" />
@@ -123,7 +133,7 @@ export default function RoleSelectionPage() {
 
             <button
               onClick={() => navigate('/login')}
-              className="group w-full flex items-center justify-between gap-3 mt-3 rounded-xl border border-white/25 bg-white/15 hover:bg-white/25 backdrop-blur-sm px-4 py-3 text-left transition-colors"
+              className="group w-full flex items-center justify-between gap-3 mt-3 rounded-xl border border-white/25 bg-white/15 hover:bg-white/25 px-4 py-3 text-left transition-colors"
             >
               <span className="flex items-center gap-2 text-sm font-medium text-white">
                 <User className="w-4 h-4 flex-shrink-0" />
@@ -148,7 +158,7 @@ export default function RoleSelectionPage() {
                 <button
                   key={r.role}
                   onClick={() => handleRoleSelect(r.role)}
-                  className="group relative bg-white/95 backdrop-blur-md rounded-2xl border-2 p-5 text-left transition-all duration-300 hover:scale-[1.02] hover:shadow-2xl hover:-translate-y-1"
+                  className="group relative bg-white/95 rounded-2xl border-2 p-5 text-left transition-all duration-300 hover:scale-[1.02] hover:shadow-lg hover:-translate-y-1"
                   style={{
                     borderColor: 'rgba(255,255,255,0.3)',
                   }}
@@ -183,7 +193,7 @@ export default function RoleSelectionPage() {
             <button
               type="button"
               onClick={() => navigate('/roles')}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white/15 hover:bg-white/25 backdrop-blur-sm text-white text-sm font-medium border border-white/25 transition-colors"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white/15 hover:bg-white/25 text-white text-sm font-medium border border-white/25 transition-colors"
             >
               <IdCard className="w-4 h-4" />
               Choose Different Role

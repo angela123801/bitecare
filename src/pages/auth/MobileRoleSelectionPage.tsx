@@ -20,7 +20,7 @@ export default function MobileRoleSelectionPage() {
     <div
       className="min-h-screen flex flex-col items-center justify-center p-4 relative"
       style={{
-        backgroundImage: 'url(/background.jpg)',
+        backgroundImage: 'url(/background.webp)',
         backgroundSize: 'cover',
         backgroundPosition: 'center',
         backgroundRepeat: 'no-repeat',
@@ -39,7 +39,13 @@ export default function MobileRoleSelectionPage() {
         </button>
 
         <div className="text-center mb-6">
-          <img src="/logo.png" alt="BiteCare Logo" className="w-20 h-20 mx-auto mb-3 drop-shadow-lg" />
+          <img
+            src="/logo.png"
+            alt="BiteCare Logo"
+            width={192}
+            height={192}
+            className="w-20 h-20 mx-auto mb-3 drop-shadow-lg"
+          />
           <h1 className="font-display text-3xl font-extrabold text-white drop-shadow-md tracking-tight">BiteCare</h1>
           <h2 className="text-lg font-bold text-white drop-shadow-md mt-4">Choose your role</h2>
           <p className="text-white/70 text-sm mt-1 drop-shadow">

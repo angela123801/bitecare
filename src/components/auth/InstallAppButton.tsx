@@ -18,7 +18,7 @@ export default function InstallAppButton() {
   if (state === 'installed') {
     return (
       <p
-        className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white/15 backdrop-blur-sm text-white text-sm font-medium border border-white/25"
+        className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white/15 text-white text-sm font-medium border border-white/25"
         aria-live="polite"
       >
         <BadgeCheck className="w-4 h-4" />
@@ -41,7 +41,7 @@ export default function InstallAppButton() {
         type="button"
         onClick={handleClick}
         disabled={installing}
-        className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white/15 hover:bg-white/25 backdrop-blur-sm text-white text-sm font-medium border border-white/25 transition-colors disabled:opacity-60"
+        className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white/15 hover:bg-white/25 text-white text-sm font-medium border border-white/25 transition-colors disabled:opacity-60"
       >
         {installing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
         Install app on this device
@@ -49,7 +49,7 @@ export default function InstallAppButton() {
 
       {showFallback && (
         <p
-          className="flex items-start gap-2 max-w-xs text-xs text-white/85 text-left bg-black/35 backdrop-blur-sm rounded-lg p-3"
+          className="flex items-start gap-2 max-w-xs text-xs text-white/85 text-left bg-black/35 rounded-lg p-3"
           role="status"
           aria-live="polite"
         >

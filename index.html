@@ -15,6 +15,37 @@
     <meta name="theme-color" content="#0f766e" />
     <meta name="author" content="BiteCare" />
 
+    <!--
+      The landing page's largest contentful paint element is the BiteCare logo,
+      which React renders only after the entry bundle has executed. Without a
+      preload the browser cannot discover it until then, which serialises the
+      logo download behind the CSS and the JavaScript on a slow connection.
+      Preloading it starts the download alongside the stylesheet instead.
+    -->
+    <link rel="preload" href="/logo.png" as="image" type="image/png" />
+
+    <!--
+      The background photo sits behind the landing page's heading, so it is the
+      other above-the-fold image. It is a 37 kB WebP, so the hint is cheap.
+    -->
+    <link rel="preload" href="/background.webp" as="image" type="image/webp" />
+
+    <!--
+      Inter is the body face and is used by the landing page's first paint, so
+      the latin subset for the two weights that appear above the fold is
+      preloaded. Preloading is limited to these two files: every extra preload
+      competes for bandwidth with the CSS and the entry script.
+      Poppins (headings) is deliberately not preloaded — it is a 7 kB file and
+      font-display: swap means headings render immediately in the fallback.
+    -->
+    <link
+      rel="preload"
+      href="/fonts/inter-400-latin.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+
     <!-- Icons and installable app -->
     <link rel="icon" type="image/png" href="/logo.png" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
@@ -33,7 +64,8 @@
       content="Report animal bites, find the nearest treatment center, and track rabies vaccination schedules in Bacolod City."
     />
     <meta property="og:url" content="https://bitecare.com/" />
-    <meta property="og:image" content="https://bitecare.com/og-image.png" />
+    <meta property="og:image" content="https://bitecare.com/og-image.jpg" />
+    <meta property="og:image:type" content="image/jpeg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta
@@ -49,7 +81,7 @@
       name="twitter:description"
       content="Report animal bites, find the nearest treatment center, and track rabies vaccination schedules in Bacolod City."
     />
-    <meta name="twitter:image" content="https://bitecare.com/og-image.png" />
+    <meta name="twitter:image" content="https://bitecare.com/og-image.jpg" />
 
     <!-- Structured data for search engines -->
     <script type="application/ld+json">
@@ -85,17 +117,30 @@
       // Capture the browser's install prompt as early as possible. The prompt
       // fires once, shortly after load, so a listener attached later inside the
       // app would miss it and the install button would never appear.
-      window.__bitecareInstallPrompt = null;
-      window.__bitecareInstallListeners = new Set();
-      window.addEventListener('beforeinstallprompt', function (event) {
-        event.preventDefault();
-        window.__bitecareInstallPrompt = event;
-        window.__bitecareInstallListeners.forEach(function (listener) { listener(true); });
-      });
-      window.addEventListener('appinstalled', function () {
-        window.__bitecareInstallPrompt = null;
-        window.__bitecareInstallListeners.forEach(function (listener) { listener(false); });
-      });
+      //
+      // Wrapped in try/catch: this runs before the app bundle, and an uncaught
+      // error here would surface as a console error on every page load.
+      (function () {
+        try {
+          window.__bitecareInstallPrompt = null;
+          window.__bitecareInstallListeners = new Set();
+          window.addEventListener('beforeinstallprompt', function (event) {
+            event.preventDefault();
+            window.__bitecareInstallPrompt = event;
+            window.__bitecareInstallListeners.forEach(function (listener) {
+              listener(true);
+            });
+          });
+          window.addEventListener('appinstalled', function () {
+            window.__bitecareInstallPrompt = null;
+            window.__bitecareInstallListeners.forEach(function (listener) {
+              listener(false);
+            });
+          });
+        } catch (err) {
+          // Never let install-prompt capture break the app shell.
+        }
+      })();
     </script>
   </head>
   <body>
