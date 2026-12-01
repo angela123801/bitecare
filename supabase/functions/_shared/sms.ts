@@ -1,0 +1,340 @@
+// SMS delivery shared by the sign-in (otp) and account-creation (account-admin)
+// functions. TextBee is the primary gateway (an Android phone with two SIMs);
+// Semaphore is the fallback. Codes and full numbers never reach the logs.
+
+const TEXTBEE_API_KEY = Deno.env.get('TEXTBEE_API_KEY');
+const TEXTBEE_DEVICE_ID = Deno.env.get('TEXTBEE_DEVICE_ID');
+const TEXTBEE_SIM_ID = Deno.env.get('TEXTBEE_SIM_ID');
+const SEMAPHORE_API_KEY = Deno.env.get('SEMAPHORE_API_KEY');
+const SEMAPHORE_SENDER = Deno.env.get('SEMAPHORE_SENDER_NAME');
+
+const TEXTBEE_BASE = 'https://api.textbee.dev/api/v1/gateway';
+// The phone reports carrier acceptance ~2.5s after a send and modem failures
+// ~10-11s after, so the status has to be watched well past the first second.
+const TEXTBEE_WATCH_MS = 14000;
+const TEXTBEE_POLL_MS = 1500;
+const REQUEST_TIMEOUT_MS = 10000;
+
+export type SmsErrorKind =
+  | 'invalid_credentials'
+  | 'insufficient_credits'
+  | 'invalid_recipient'
+  | 'invalid_sender'
+  | 'rate_limited'
+  | 'provider_rejected'
+  | 'provider_unavailable'
+  | 'timeout'
+  | 'network'
+  | 'device_send_failed'
+  | 'not_confirmed';
+
+export interface SmsAttempt {
+  provider: 'textbee' | 'semaphore';
+  sim?: number;
+  status: 'delivered' | 'sent' | 'accepted' | 'failed';
+  http_status?: number;
+  error_kind?: SmsErrorKind;
+  error_code?: string;
+  error_name?: string;
+  message_id?: string;
+}
+
+export interface SmsReport {
+  ok: boolean;
+  /** Best confirmed state: delivered > sent (carrier accepted) > accepted (provider queued). */
+  status: 'delivered' | 'sent' | 'accepted' | 'failed' | 'not_configured';
+  provider?: 'textbee' | 'semaphore';
+  messageId?: string;
+  attempts: SmsAttempt[];
+}
+
+/**
+ * Normalise a Philippine mobile number to local 09XXXXXXXXX form. Accepts
+ * 09XXXXXXXXX, +639XXXXXXXXX, 639XXXXXXXXX and 9XXXXXXXXX with any spacing
+ * or dashes; returns null for anything else.
+ */
+export function normalizePhMobile(input: string): string | null {
+  const digits = String(input ?? '').replace(/\D/g, '');
+  let local: string;
+  if (/^639\d{9}$/.test(digits)) local = `0${digits.slice(2)}`;
+  else if (/^09\d{9}$/.test(digits)) local = digits;
+  else if (/^9\d{9}$/.test(digits)) local = `0${digits}`;
+  else return null;
+  return local;
+}
+
+/** 09XXXXXXXXX -> +639XXXXXXXXX. Input must already be normalised. */
+export function toE164Ph(local: string): string {
+  return `+63${local.slice(1)}`;
+}
+
+export function maskPhone(phone: string): string {
+  const digits = String(phone ?? '').replace(/\D/g, '');
+  if (digits.length < 6) return '******';
+  return `${digits.slice(0, 4)}****${digits.slice(-2)}`;
+}
+
+export function smsConfigured(): boolean {
+  return Boolean(TEXTBEE_API_KEY || SEMAPHORE_API_KEY);
+}
+
+function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function timedFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    return await fetch(url, { ...init, signal: ctrl.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function classifyHttp(status: number): SmsErrorKind {
+  if (status === 401 || status === 403) return 'invalid_credentials';
+  if (status === 402) return 'insufficient_credits';
+  if (status === 429) return 'rate_limited';
+  if (status >= 500) return 'provider_unavailable';
+  return 'provider_rejected';
+}
+
+function classifyThrown(err: unknown): SmsErrorKind {
+  return err instanceof DOMException && err.name === 'AbortError' ? 'timeout' : 'network';
+}
+
+// ---------------------------------------------------------------- TextBee
+
+interface TextbeeDevice {
+  id: string;
+  /** SIM subscription ids that report IN_SERVICE, in slot order. */
+  sims: number[];
+}
+
+function inServiceSims(device: Record<string, unknown>): number[] {
+  const info = device.simInfo as { sims?: Record<string, unknown>[] } | undefined;
+  return (info?.sims ?? [])
+    .filter((s) => s.serviceState === undefined || s.serviceState === 'IN_SERVICE')
+    .map((s) => Number(s.subscriptionId))
+    .filter((n) => Number.isFinite(n));
+}
+
+/**
+ * The pinned phone when it still exists, otherwise the account's default (or
+ * first enabled) phone, so a re-paired handset does not silently stop codes.
+ */
+async function resolveTextbeeDevice(): Promise<TextbeeDevice | null> {
+  const headers = { 'x-api-key': TEXTBEE_API_KEY! };
+  if (TEXTBEE_DEVICE_ID) {
+    try {
+      const res = await timedFetch(`${TEXTBEE_BASE}/devices/${TEXTBEE_DEVICE_ID}`, { headers });
+      if (res.ok) {
+        const body = await res.json().catch(() => null);
+        return { id: TEXTBEE_DEVICE_ID, sims: inServiceSims((body?.data ?? body ?? {}) as Record<string, unknown>) };
+      }
+      if (res.status !== 404) return { id: TEXTBEE_DEVICE_ID, sims: [] };
+    } catch {
+      return { id: TEXTBEE_DEVICE_ID, sims: [] };
+    }
+  }
+  try {
+    const res = await timedFetch(`${TEXTBEE_BASE}/devices`, { headers });
+    if (!res.ok) return null;
+    const body = await res.json().catch(() => null);
+    const devices = Array.isArray(body?.data) ? (body.data as Record<string, unknown>[]) : [];
+    const enabled = devices.filter((d) => d.enabled !== false);
+    const chosen = enabled.find((d) => d.isDefault === true) ?? enabled[0];
+    if (!chosen || typeof chosen._id !== 'string') return null;
+    return { id: chosen._id, sims: inServiceSims(chosen) };
+  } catch {
+    return null;
+  }
+}
+
+/** Pinned SIM first, then any other in-service SIM on the same phone. */
+function simOrder(device: TextbeeDevice): (number | null)[] {
+  const pinned = TEXTBEE_SIM_ID && Number.isFinite(Number(TEXTBEE_SIM_ID)) ? Number(TEXTBEE_SIM_ID) : null;
+  const order: (number | null)[] = [];
+  if (pinned !== null) order.push(pinned);
+  for (const sim of device.sims) if (!order.includes(sim)) order.push(sim);
+  return order.length > 0 ? order : [null];
+}
+
+function batchIdFrom(result: Record<string, unknown> | undefined): string | undefined {
+  if (!result) return undefined;
+  const found = [result.smsBatchId, result.batchId, result.messageId, result.id]
+    .find((v) => typeof v === 'string' && v.length > 0);
+  return found as string | undefined;
+}
+
+/**
+ * Watch the batch until the phone reports a final state. A send that is still
+ * unconfirmed when the window closes is reported as not confirmed, so the
+ * caller can fall back instead of claiming it went out.
+ */
+async function watchTextbeeBatch(batchId: string): Promise<Partial<SmsAttempt>> {
+  const deadline = Date.now() + TEXTBEE_WATCH_MS;
+  let sentSeen = false;
+  while (Date.now() < deadline) {
+    await sleep(TEXTBEE_POLL_MS);
+    try {
+      const query = new URLSearchParams({ smsBatchId: batchId, limit: '1' });
+      const res = await timedFetch(`${TEXTBEE_BASE}/messages?${query}`, {
+        headers: { 'x-api-key': TEXTBEE_API_KEY! },
+      });
+      if (!res.ok) continue;
+      const body = await res.json().catch(() => null);
+      const msg = body?.data?.[0] as Record<string, unknown> | undefined;
+      const status = String(msg?.status ?? '');
+      if (status === 'delivered') return { status: 'delivered' };
+      if (status === 'failed') {
+        return {
+          status: 'failed',
+          error_kind: 'device_send_failed',
+          error_code: msg?.errorCode ? String(msg.errorCode) : undefined,
+          error_name: msg?.errorName ? String(msg.errorName) : undefined,
+        };
+      }
+      if (status === 'sent') sentSeen = true;
+    } catch {
+      // Keep watching until the deadline.
+    }
+  }
+  // "sent" means the carrier accepted it; the handset receipt may lag.
+  return sentSeen ? { status: 'sent' } : { status: 'failed', error_kind: 'not_confirmed' };
+}
+
+async function sendViaTextbee(to: string, text: string, attempts: SmsAttempt[]): Promise<SmsAttempt | null> {
+  const device = await resolveTextbeeDevice();
+  if (!device) {
+    attempts.push({ provider: 'textbee', status: 'failed', error_kind: 'provider_unavailable' });
+    return null;
+  }
+  for (const sim of simOrder(device)) {
+    const attempt: SmsAttempt = { provider: 'textbee', status: 'failed', ...(sim !== null ? { sim } : {}) };
+    attempts.push(attempt);
+    try {
+      const res = await timedFetch(`${TEXTBEE_BASE}/send-sms`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-api-key': TEXTBEE_API_KEY! },
+        body: JSON.stringify({
+          recipients: [toE164Ph(to)],
+          message: text,
+          deviceId: device.id,
+          ...(sim !== null ? { simSubscriptionId: sim } : {}),
+        }),
+      });
+      attempt.http_status = res.status;
+      if (!res.ok) {
+        attempt.error_kind = classifyHttp(res.status);
+        // Bad credentials or an exhausted quota affect every SIM alike.
+        if (attempt.error_kind === 'invalid_credentials' || attempt.error_kind === 'rate_limited') return null;
+        continue;
+      }
+      const body = await res.json().catch(() => null);
+      const result = body?.data as Record<string, unknown> | undefined;
+      if (result?.success === false || (typeof result?.failureCount === 'number' && result.failureCount > 0)) {
+        attempt.error_kind = 'provider_rejected';
+        continue;
+      }
+      const batchId = batchIdFrom(result);
+      attempt.message_id = batchId;
+      if (!batchId) {
+        attempt.status = 'accepted';
+        return attempt;
+      }
+      Object.assign(attempt, await watchTextbeeBatch(batchId));
+      if (attempt.status !== 'failed') return attempt;
+    } catch (err) {
+      attempt.error_kind = classifyThrown(err);
+    }
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------- Semaphore
+
+function semaphoreErrorKind(detail: string): SmsErrorKind {
+  const d = detail.toLowerCase();
+  if (d.includes('credit') || d.includes('balance')) return 'insufficient_credits';
+  if (d.includes('sender')) return 'invalid_sender';
+  if (d.includes('number')) return 'invalid_recipient';
+  if (d.includes('apikey') || d.includes('api key') || d.includes('unauthor')) return 'invalid_credentials';
+  return 'provider_rejected';
+}
+
+async function sendViaSemaphore(to: string, text: string, attempts: SmsAttempt[]): Promise<SmsAttempt | null> {
+  const attempt: SmsAttempt = { provider: 'semaphore', status: 'failed' };
+  attempts.push(attempt);
+  try {
+    const res = await timedFetch('https://api.semaphore.co/api/v4/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        apikey: SEMAPHORE_API_KEY,
+        number: to,
+        message: text,
+        ...(SEMAPHORE_SENDER ? { sendername: SEMAPHORE_SENDER } : {}),
+      }),
+    });
+    attempt.http_status = res.status;
+    const raw = await res.text().catch(() => '');
+    if (!res.ok) {
+      attempt.error_kind = res.status >= 500 || res.status === 429 ? classifyHttp(res.status) : semaphoreErrorKind(raw);
+      return null;
+    }
+    const data = (() => { try { return JSON.parse(raw); } catch { return null; } })();
+    const first = Array.isArray(data) ? data[0] : null;
+    // Semaphore answers 200 with a validation object when the request is refused.
+    if (!first) {
+      attempt.error_kind = semaphoreErrorKind(raw);
+      return null;
+    }
+    const status = String(first.status ?? '').toLowerCase();
+    if (status === 'failed' || status === 'refunded') {
+      attempt.error_kind = 'provider_rejected';
+      attempt.error_name = status;
+      return null;
+    }
+    const id = first.message_id ?? first.messageId;
+    attempt.message_id = id !== undefined ? String(id) : undefined;
+    attempt.status = status === 'sent' ? 'sent' : 'accepted';
+    return attempt;
+  } catch (err) {
+    attempt.error_kind = classifyThrown(err);
+    return null;
+  }
+}
+
+/** The attempt trail without message ids, safe to store in the audit log. */
+export function auditAttempts(report: SmsReport) {
+  return report.attempts.map(({ provider, sim, status, http_status, error_kind, error_code, error_name }) =>
+    ({ provider, sim, status, http_status, error_kind, error_code, error_name }));
+}
+
+/**
+ * Send a text to a normalised 09XXXXXXXXX number, trying each SIM on the
+ * TextBee phone and then Semaphore. Success is only reported once a provider
+ * confirms the message; the full attempt trail is returned for audit logging.
+ */
+export async function sendSms(to: string, text: string): Promise<SmsReport> {
+  const attempts: SmsAttempt[] = [];
+  if (!smsConfigured()) return { ok: false, status: 'not_configured', attempts };
+
+  const winner =
+    (TEXTBEE_API_KEY ? await sendViaTextbee(to, text, attempts) : null) ??
+    (SEMAPHORE_API_KEY ? await sendViaSemaphore(to, text, attempts) : null);
+
+  const report: SmsReport = winner
+    ? { ok: true, status: winner.status as SmsReport['status'], provider: winner.provider, messageId: winner.message_id, attempts }
+    : { ok: false, status: 'failed', attempts };
+
+  console.log('[sms] delivery', {
+    to: maskPhone(to),
+    ok: report.ok,
+    status: report.status,
+    attempts: auditAttempts(report),
+  });
+  return report;
+}

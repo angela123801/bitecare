@@ -1,4 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.57.4';
+import { auditAttempts, maskPhone, normalizePhMobile, sendSms, smsConfigured } from '../_shared/sms.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -9,27 +10,6 @@ const corsHeaders = {
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY')!;
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
-
-// SMS providers. SMS Gateway for Android (sms-gate.app) and TextBee are the
-// free options: each sends through an Android phone you own, so there is no
-// per-message fee. Semaphore, Twilio and Vonage remain as paid fallbacks.
-// The first configured provider is used, and the rest are tried in turn if it
-// rejects the message, so one dead gateway cannot block sign-in.
-const SMSGATE_URL = (Deno.env.get('SMSGATE_URL') || 'https://api.sms-gate.app').replace(/\/+$/, '');
-const SMSGATE_USERNAME = Deno.env.get('SMSGATE_USERNAME');
-const SMSGATE_PASSWORD = Deno.env.get('SMSGATE_PASSWORD');
-const SMSGATE_DEVICE_ID = Deno.env.get('SMSGATE_DEVICE_ID');
-const TEXTBEE_API_KEY = Deno.env.get('TEXTBEE_API_KEY');
-const TEXTBEE_DEVICE_ID = Deno.env.get('TEXTBEE_DEVICE_ID');
-const TEXTBEE_SIM_ID = Deno.env.get('TEXTBEE_SIM_ID');
-const SEMAPHORE_API_KEY = Deno.env.get('SEMAPHORE_API_KEY');
-const SEMAPHORE_SENDER = Deno.env.get('SEMAPHORE_SENDER_NAME');
-const TWILIO_ACCOUNT_SID = Deno.env.get('TWILIO_ACCOUNT_SID');
-const TWILIO_AUTH_TOKEN = Deno.env.get('TWILIO_AUTH_TOKEN');
-const TWILIO_FROM = Deno.env.get('TWILIO_FROM_NUMBER');
-const VONAGE_API_KEY = Deno.env.get('VONAGE_API_KEY');
-const VONAGE_API_SECRET = Deno.env.get('VONAGE_API_SECRET');
-const VONAGE_FROM = Deno.env.get('VONAGE_FROM');
 
 type Purpose = 'login' | 'verification' | 'password_recovery' | 'contact_change';
 type Channel = 'email' | 'sms';
@@ -43,65 +23,6 @@ function json(data: unknown, status = 200) {
   });
 }
 
-/** Mask a phone number, keeping the prefix and last two digits. */
-function maskPhone(phone: string): string {
-  const digits = phone.replace(/\D/g, '');
-  if (digits.length < 6) return '******';
-  return `${digits.slice(0, 4)}****${digits.slice(-2)}`;
-}
-
-/** Philippine mobile numbers only: 09XXXXXXXXX (11 digits). */
-function isValidPhMobile(phone: string): boolean {
-  return /^09[0-9]{9}$/.test(phone);
-}
-
-/** TextBee requires international format, so 09XXXXXXXXX becomes +639XXXXXXXXX. */
-function toInternationalPh(phone: string): string {
-  const digits = phone.replace(/\D/g, '');
-  if (digits.startsWith('63')) return `+${digits}`;
-  if (digits.startsWith('0')) return `+63${digits.slice(1)}`;
-  return `+63${digits}`;
-}
-
-type SmsProvider = 'smsgate' | 'textbee' | 'semaphore' | 'twilio' | 'vonage';
-
-/**
- * The outcome of a single gateway call. `messageId` is the gateway's own
- * message/batch id, kept so delivery can be traced after the fact.
- */
-interface SmsResult {
-  ok: boolean;
-  messageId?: string;
-}
-
-/** Pull the gateway's send-batch id out of a TextBee response. */
-function textbeeMessageId(result: unknown): string | undefined {
-  if (!result || typeof result !== 'object') return undefined;
-  const r = result as Record<string, unknown>;
-  const candidates = [r.smsBatchId, r.messageId, r.batchId, r.batch_id, r.id];
-  const found = candidates.find((v) => typeof v === 'string' && v.length > 0);
-  return found as string | undefined;
-}
-
-/** Every configured provider, in the order they should be tried. */
-function smsProviderChain(): SmsProvider[] {
-  const chain: SmsProvider[] = [];
-  if (SMSGATE_USERNAME && SMSGATE_PASSWORD) chain.push('smsgate');
-  if (TEXTBEE_API_KEY) chain.push('textbee');
-  if (SEMAPHORE_API_KEY) chain.push('semaphore');
-  if (TWILIO_ACCOUNT_SID && TWILIO_AUTH_TOKEN && TWILIO_FROM) chain.push('twilio');
-  if (VONAGE_API_KEY && VONAGE_API_SECRET && VONAGE_FROM) chain.push('vonage');
-  return chain;
-}
-
-function smsConfigured(): boolean {
-  return smsProviderChain().length > 0;
-}
-
-function providerConfigured(channel: Channel): boolean {
-  return channel === 'sms' && smsConfigured();
-}
-
 function otpMessage(purpose: Purpose, code: string): string {
   const context =
     purpose === 'password_recovery'
@@ -110,209 +31,6 @@ function otpMessage(purpose: Purpose, code: string): string {
         ? 'to confirm your new number'
         : 'to sign in';
   return `Your BiteCare verification code is ${code}. Use it ${context}. It expires in 5 minutes. Never share this code.`;
-}
-
-/**
- * TextBee accepts a send before the phone has actually handed the message to
- * the carrier, so a 200 on its own does not prove the code left the handset.
- * When a second provider is configured we look the batch up once and fall back
- * if the phone has already reported it failed, rather than silently losing the
- * code.
- */
-async function textbeeDeliveryFailed(batchId: string | undefined): Promise<boolean> {
-  if (!batchId) return false;
-  try {
-    await new Promise((resolve) => setTimeout(resolve, 700));
-    const query = new URLSearchParams({ smsBatchId: batchId, limit: '1' });
-    const res = await fetch(
-      `https://api.textbee.dev/api/v1/gateway/messages?${query}`,
-      { headers: { 'x-api-key': TEXTBEE_API_KEY! } },
-    );
-    if (!res.ok) return false;
-    const data = await res.json().catch(() => null);
-    return data?.data?.[0]?.status === 'failed';
-  } catch {
-    return false;
-  }
-}
-
-/**
- * The phone a code is sent from. A pinned phone can be removed or re-paired,
- * which leaves its saved id pointing at nothing, so the id is confirmed against
- * the account and otherwise resolved from the account's own device list —
- * preferring the default phone, then any enabled one. A stale saved id then
- * degrades to a working gateway instead of no codes at all.
- */
-async function resolveTextbeeDeviceId(): Promise<string | undefined> {
-  if (TEXTBEE_DEVICE_ID) {
-    try {
-      const res = await fetch(`https://api.textbee.dev/api/v1/gateway/devices/${TEXTBEE_DEVICE_ID}`, {
-        headers: { 'x-api-key': TEXTBEE_API_KEY! },
-      });
-      if (res.ok) return TEXTBEE_DEVICE_ID;
-      if (res.status !== 404) return TEXTBEE_DEVICE_ID;
-      console.error('[otp] pinned textbee device was not found; resolving the account default');
-    } catch {
-      return TEXTBEE_DEVICE_ID;
-    }
-  }
-
-  try {
-    const res = await fetch('https://api.textbee.dev/api/v1/gateway/devices', {
-      headers: { 'x-api-key': TEXTBEE_API_KEY! },
-    });
-    if (!res.ok) return undefined;
-    const body = await res.json().catch(() => null);
-    const devices = Array.isArray(body?.data) ? (body.data as Record<string, unknown>[]) : [];
-    const enabled = devices.filter((d) => d.enabled !== false);
-    const chosen = enabled.find((d) => d.isDefault === true) ?? enabled[0];
-    const id = chosen?._id;
-    return typeof id === 'string' && id ? id : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-async function sendViaProvider(provider: SmsProvider, to: string, text: string): Promise<SmsResult> {
-  if (provider === 'smsgate') {
-    const query = new URLSearchParams({ skipPhoneValidation: 'true' });
-    // With no pinned phone the server picks the most recently active device,
-    // so tell it to ignore phones that have not checked in for half a day.
-    if (!SMSGATE_DEVICE_ID) query.set('deviceActiveWithin', '12');
-    const res = await fetch(`${SMSGATE_URL}/3rdparty/v1/messages?${query}`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Basic ${btoa(`${SMSGATE_USERNAME}:${SMSGATE_PASSWORD}`)}`,
-      },
-      body: JSON.stringify({
-        textMessage: { text },
-        phoneNumbers: [toInternationalPh(to)],
-        ...(SMSGATE_DEVICE_ID ? { deviceId: SMSGATE_DEVICE_ID } : {}),
-      }),
-    });
-    if (!res.ok) return { ok: false };
-    const data = await res.json().catch(() => null);
-    // The server answers 202 with the queued message, whose `id` is what
-    // delivery can be traced by later.
-    const created = Array.isArray(data) ? data[0] : data;
-    const id = created?.id ?? created?.messageId;
-    return { ok: true, messageId: typeof id === 'string' ? id : undefined };
-  }
-
-  if (provider === 'textbee') {
-    const simId = TEXTBEE_SIM_ID ? Number(TEXTBEE_SIM_ID) : null;
-    const deviceId = await resolveTextbeeDeviceId();
-    const res = await fetch('https://api.textbee.dev/api/v1/gateway/send-sms', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-api-key': TEXTBEE_API_KEY! },
-      body: JSON.stringify({
-        recipients: [toInternationalPh(to)],
-        message: text,
-        ...(deviceId ? { deviceId } : {}),
-        ...(simId !== null && Number.isFinite(simId) ? { simSubscriptionId: simId } : {}),
-      }),
-    });
-    // A send the phone could not be reached for comes back as 400, so a failed
-    // push is caught here rather than after the fact.
-    if (!res.ok) {
-      const detail = await res.text().catch(() => '');
-      console.error('[otp] textbee rejected the send', {
-        status: res.status,
-        // Digits are stripped so neither a number nor a code can reach the logs.
-        detail: detail.replace(/\d/g, '#').slice(0, 200),
-      });
-      return { ok: false };
-    }
-    const data = await res.json().catch(() => null);
-    const result = data?.data;
-    // `success` covers queued batches; `failureCount`/`warning` cover immediate
-    // dispatch. Either one failing means the code was not pushed to the phone.
-    if (result?.success === false) return { ok: false };
-    if (typeof result?.failureCount === 'number' && result.failureCount > 0) return { ok: false };
-    if (result?.warning) return { ok: false };
-    const messageId = textbeeMessageId(result);
-    if (smsProviderChain().length > 1 && await textbeeDeliveryFailed(messageId)) return { ok: false };
-    return { ok: true, messageId };
-  }
-
-  if (provider === 'semaphore') {
-    const res = await fetch('https://api.semaphore.co/api/v4/messages', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        apikey: SEMAPHORE_API_KEY,
-        number: to,
-        message: text,
-        ...(SEMAPHORE_SENDER ? { sendername: SEMAPHORE_SENDER } : {}),
-      }),
-    });
-    if (!res.ok) return { ok: false };
-    const data = await res.json().catch(() => null);
-    // Semaphore answers 200 even when the send is refused; the body carries the
-    // real outcome, so treat a rejected entry as a failure and fall through.
-    if (Array.isArray(data) && data[0]?.status === 'failed') return { ok: false };
-    const first = Array.isArray(data) ? data[0] : null;
-    const id = first?.message_id ?? first?.messageId;
-    return { ok: true, messageId: typeof id === 'string' ? id : undefined };
-  }
-
-  if (provider === 'twilio') {
-    const body = new URLSearchParams({ To: to, From: TWILIO_FROM!, Body: text });
-    const res = await fetch(
-      `https://api.twilio.com/2010-04-01/Accounts/${TWILIO_ACCOUNT_SID}/Messages.json`,
-      {
-        method: 'POST',
-        headers: {
-          Authorization: `Basic ${btoa(`${TWILIO_ACCOUNT_SID}:${TWILIO_AUTH_TOKEN}`)}`,
-          'Content-Type': 'application/x-www-form-urlencoded',
-        },
-        body,
-      },
-    );
-    if (!res.ok) return { ok: false };
-    const data = await res.json().catch(() => null);
-    return { ok: true, messageId: typeof data?.sid === 'string' ? data.sid : undefined };
-  }
-
-  const res = await fetch('https://rest.nexmo.com/sms/json', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      api_key: VONAGE_API_KEY,
-      api_secret: VONAGE_API_SECRET,
-      to,
-      from: VONAGE_FROM,
-      text,
-    }),
-  });
-  if (!res.ok) return { ok: false };
-  const data = await res.json().catch(() => null);
-  const msg = data?.messages?.[0];
-  const id = msg?.['message-id'] ?? msg?.messageId;
-  return { ok: msg?.status === '0', messageId: typeof id === 'string' ? id : undefined };
-}
-
-/**
- * Send the code, trying each configured provider in turn. The first provider to
- * accept the message wins; if one fails we move to the next so a single dead
- * gateway cannot stop residents from signing in.
- */
-async function sendSms(to: string, purpose: Purpose, code: string): Promise<SmsResult> {
-  const text = otpMessage(purpose, code);
-  for (const provider of smsProviderChain()) {
-    try {
-      const result = await sendViaProvider(provider, to, text);
-      if (result.ok) return result;
-    } catch {
-      // Try the next provider.
-    }
-  }
-  return { ok: false };
-}
-
-async function deliver(channel: Channel, to: string, purpose: Purpose, code: string): Promise<SmsResult> {
-  return channel === 'sms' ? sendSms(to, purpose, code) : { ok: false };
 }
 
 interface ChallengeResult {
@@ -436,7 +154,7 @@ Deno.serve(async (req: Request) => {
       const allowedList = (allowed as string[]) ?? [];
 
       const channels: { channel: Channel; destination_masked: string }[] = [];
-      if (allowedList.includes('sms') && isValidPhMobile(phone)) {
+      if (allowedList.includes('sms') && normalizePhMobile(phone)) {
         channels.push({ channel: 'sms', destination_masked: maskPhone(phone) });
       }
 
@@ -485,7 +203,7 @@ Deno.serve(async (req: Request) => {
         if (resolved?.error) {
           return json({
             ok: true, channel, destination_masked: '•••', delivered: false,
-            provider_configured: providerConfigured(channel), expires_in: 300, resend_in: 60,
+            provider_configured: smsConfigured(), expires_in: 300, resend_in: 60,
           });
         }
         userId = String(resolved.id);
@@ -497,9 +215,8 @@ Deno.serve(async (req: Request) => {
         userId = caller.id;
 
         if (purpose === 'contact_change') {
-          newPhone = String(body.newPhone ?? '').trim();
-          const normalized = newPhone.replace(/\D/g, '');
-          if (!isValidPhMobile(normalized)) {
+          const normalized = normalizePhMobile(String(body.newPhone ?? ''));
+          if (!normalized) {
             return json({ error: 'Enter a valid Philippine mobile number (09XXXXXXXXX)' }, 400);
           }
           newPhone = normalized;
@@ -524,37 +241,38 @@ Deno.serve(async (req: Request) => {
       }
 
       const code = String(challenge.otp);
-      const destination = String(challenge.destination);
-
-      const configured = providerConfigured(channel);
-      const delivery: SmsResult = configured
-        ? await deliver(channel, destination, purpose, code)
-        : { ok: false };
-
-      // Record the gateway's message/batch id so delivery can be traced later.
-      // The code itself is never written here, and the number is masked.
-      if (delivery.ok && delivery.messageId) {
-        console.log('[otp] sms dispatched', {
-          purpose,
-          to: maskPhone(destination),
-          provider_message_id: delivery.messageId,
-        });
-        await adminClient.from('audit_logs').insert({
-          action: 'otp_dispatched',
-          entity_type: 'account',
-          entity_id: userId,
-          new_values: { purpose, channel, provider_message_id: delivery.messageId },
-        });
+      const destination = normalizePhMobile(String(challenge.destination ?? ''));
+      if (!destination) {
+        return json({ error: 'No valid mobile number is on file for this account. Contact an administrator.' }, 400);
       }
 
-      // The code is never returned. When no provider is configured we say so
-      // plainly instead of pretending the message was sent.
+      const delivery = await sendSms(destination, otpMessage(purpose, code));
+
+      // Every outcome is audited with the provider trail; the code and the full
+      // number are never written.
+      await adminClient.from('audit_logs').insert({
+        action: delivery.ok ? 'otp_dispatched' : 'otp_delivery_failed',
+        entity_type: 'account',
+        entity_id: userId,
+        new_values: {
+          purpose,
+          channel,
+          to_masked: maskPhone(destination),
+          provider: delivery.provider ?? null,
+          provider_message_id: delivery.messageId ?? null,
+          delivery_status: delivery.status,
+          attempts: auditAttempts(delivery),
+        },
+      });
+
+      // The code is never returned. A failed send is reported as failed.
       return json({
         ok: true,
         channel,
         destination_masked: maskPhone(destination),
         delivered: delivery.ok,
-        provider_configured: configured,
+        delivery_status: delivery.status,
+        provider_configured: delivery.status !== 'not_configured',
         expires_in: Number(challenge.expires_in ?? 300),
         resend_in: Number(challenge.resend_in ?? 60),
       });
@@ -575,6 +293,7 @@ Deno.serve(async (req: Request) => {
       let userId = '';
       let loginEmail = '';
       let loginPassword = '';
+      let loginSession: Awaited<ReturnType<typeof checkPassword>> = null;
       if (purpose === 'login') {
         const identifier = String(body.identifier ?? '').trim();
         loginPassword = String(body.password ?? '');
@@ -592,6 +311,11 @@ Deno.serve(async (req: Request) => {
         // a resident who registered without an email that is the internal
         // sign-in address, so it must come from `auth_email`, not `email`.
         loginEmail = String(r.auth_email ?? r.email);
+        // Password first, so a stranger who only knows a sign-in ID cannot burn
+        // the owner's code attempts. The session is only handed back once the
+        // code also passes.
+        loginSession = await checkPassword(loginEmail, loginPassword);
+        if (!loginSession) return json({ error: 'Invalid sign-in ID or password' }, 401);
       } else if (purpose === 'password_recovery') {
         const identifier = String(body.identifier ?? '').trim();
         if (!identifier) return json({ error: 'Please restart the reset process' }, 401);
@@ -658,17 +382,13 @@ Deno.serve(async (req: Request) => {
         });
       }
 
-      // Login: the OTP has passed, so issue the real session now.
-      if (purpose === 'login') {
-        const session = await checkPassword(loginEmail, loginPassword);
-        if (!session) {
-          return json({ error: 'Could not start your session. Please try again.' }, 500);
-        }
+      // Login: password and code have both passed, so hand back the session.
+      if (purpose === 'login' && loginSession) {
         return json({
           ok: true,
           purpose,
-          access_token: session.access_token,
-          refresh_token: session.refresh_token,
+          access_token: loginSession.access_token,
+          refresh_token: loginSession.refresh_token,
         });
       }
 

@@ -49,12 +49,8 @@ export default function CreateAccountPage() {
     if (!form.email.trim() || !form.email.includes('@')) { setError('A valid email address is required.'); return; }
     if (!allowedRoles.includes(form.role)) { setError('You are not allowed to create that role.'); return; }
     const normalizedPhone = form.phone.replace(/[^0-9]/g, '').replace(/^63/, '0');
-    if (!isSuperAdmin && form.requireVerification && !/^0\d{10}$/.test(normalizedPhone)) {
-      setError('A valid mobile number (for example 09171234567) is required because the verification code is sent by SMS.');
-      return;
-    }
-    if (form.role === 'user' && !/^0\d{10}$/.test(normalizedPhone)) {
-      setError('A resident needs a valid mobile number (for example 09171234567) because it is their login ID.');
+    if (!/^09\d{9}$/.test(normalizedPhone)) {
+      setError('A valid mobile number (for example 09171234567) is required because every sign-in code is sent by SMS.');
       return;
     }
     if (password.length < 8) { setError('Password must be at least 8 characters.'); return; }
