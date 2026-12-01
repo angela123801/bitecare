@@ -18,6 +18,7 @@ const REQUEST_TIMEOUT_MS = 10000;
 export type SmsErrorKind =
   | 'invalid_credentials'
   | 'insufficient_credits'
+  | 'account_not_approved'
   | 'invalid_recipient'
   | 'invalid_sender'
   | 'rate_limited'
@@ -36,6 +37,8 @@ export interface SmsAttempt {
   error_kind?: SmsErrorKind;
   error_code?: string;
   error_name?: string;
+  /** Short provider explanation, credentials stripped. */
+  error_detail?: string;
   message_id?: string;
 }
 
@@ -255,13 +258,20 @@ async function sendViaTextbee(to: string, text: string, attempts: SmsAttempt[]):
 
 // ---------------------------------------------------------------- Semaphore
 
-function semaphoreErrorKind(detail: string): SmsErrorKind {
+function semaphoreErrorKind(detail: string, httpStatus?: number): SmsErrorKind {
   const d = detail.toLowerCase();
+  if (d.includes('not yet been approved')) return 'account_not_approved';
   if (d.includes('credit') || d.includes('balance')) return 'insufficient_credits';
   if (d.includes('sender')) return 'invalid_sender';
   if (d.includes('number')) return 'invalid_recipient';
   if (d.includes('apikey') || d.includes('api key') || d.includes('unauthor')) return 'invalid_credentials';
-  return 'provider_rejected';
+  return httpStatus ? classifyHttp(httpStatus) : 'provider_rejected';
+}
+
+function safeDetail(raw: string): string {
+  let text = raw.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  if (SEMAPHORE_API_KEY) text = text.split(SEMAPHORE_API_KEY).join('***');
+  return text.slice(0, 160);
 }
 
 async function sendViaSemaphore(to: string, text: string, attempts: SmsAttempt[]): Promise<SmsAttempt | null> {
@@ -281,7 +291,10 @@ async function sendViaSemaphore(to: string, text: string, attempts: SmsAttempt[]
     attempt.http_status = res.status;
     const raw = await res.text().catch(() => '');
     if (!res.ok) {
-      attempt.error_kind = res.status >= 500 || res.status === 429 ? classifyHttp(res.status) : semaphoreErrorKind(raw);
+      attempt.error_kind = res.status >= 500 || res.status === 429
+        ? classifyHttp(res.status)
+        : semaphoreErrorKind(raw, res.status);
+      attempt.error_detail = safeDetail(raw);
       return null;
     }
     const data = (() => { try { return JSON.parse(raw); } catch { return null; } })();
@@ -289,6 +302,7 @@ async function sendViaSemaphore(to: string, text: string, attempts: SmsAttempt[]
     // Semaphore answers 200 with a validation object when the request is refused.
     if (!first) {
       attempt.error_kind = semaphoreErrorKind(raw);
+      attempt.error_detail = safeDetail(raw);
       return null;
     }
     const status = String(first.status ?? '').toLowerCase();
@@ -309,8 +323,8 @@ async function sendViaSemaphore(to: string, text: string, attempts: SmsAttempt[]
 
 /** The attempt trail without message ids, safe to store in the audit log. */
 export function auditAttempts(report: SmsReport) {
-  return report.attempts.map(({ provider, sim, status, http_status, error_kind, error_code, error_name }) =>
-    ({ provider, sim, status, http_status, error_kind, error_code, error_name }));
+  return report.attempts.map(({ provider, sim, status, http_status, error_kind, error_code, error_name, error_detail }) =>
+    ({ provider, sim, status, http_status, error_kind, error_code, error_name, error_detail }));
 }
 
 /**

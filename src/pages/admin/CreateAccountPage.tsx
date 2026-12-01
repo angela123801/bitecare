@@ -138,8 +138,8 @@ export default function CreateAccountPage() {
 
               {result!.requires_verification && !result!.otp_sent && (
                 <div className="mb-4 p-3 rounded-lg bg-warning-50 border border-warning-200 text-warning-800 text-sm text-left">
-                  The verification text could not be sent because the SMS gateway is not configured.
-                  The account exists but stays locked until the code is confirmed.
+                  The verification text could not be delivered by the SMS service. The account exists
+                  but stays locked until the code is confirmed. Try resending once the SMS service is working.
                 </div>
               )}
 
