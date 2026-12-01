@@ -7,8 +7,9 @@ import type { AccountRecoveryRequest, MissingAccount, Profile, UserRole } from '
 import RecoveryReviewModal from '@/components/admin/RecoveryReviewModal';
 import {
   Search, Loader2, ShieldAlert, ShieldCheck, UserCog, Inbox, Check, X,
-  History, UserX, RefreshCw,
+  History, UserX, RefreshCw, Phone,
 } from 'lucide-react';
+import { setAccountPhone } from '@/lib/accounts';
 
 const ROLE_COLORS: Record<UserRole, string> = {
   user: 'bg-gray-100 text-gray-700',
@@ -65,6 +66,8 @@ export default function UserManagementPage() {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [reviewTarget, setReviewTarget] = useState<MissingAccount | null>(null);
+  const [phoneEditId, setPhoneEditId] = useState<string | null>(null);
+  const [phoneValue, setPhoneValue] = useState('');
 
   const isAdmin = myProfile?.role === 'admin' || myProfile?.role === 'super_admin';
   const canApprove = myProfile?.role === 'super_admin';
@@ -152,6 +155,23 @@ export default function UserManagementPage() {
       fetchUsers();
     }
     setActionLoading(null);
+  }
+
+  async function handleSetPhone(userId: string) {
+    setActionLoading(userId);
+    setError('');
+    setSuccess('');
+    try {
+      const result = await setAccountPhone(userId, phoneValue);
+      setSuccess(`Mobile number ${result.phone_masked} saved. The account holder can now receive SMS codes.`);
+      setPhoneEditId(null);
+      setPhoneValue('');
+      fetchUsers();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save the mobile number');
+    } finally {
+      setActionLoading(null);
+    }
   }
 
   async function initSuperAdmin() {
@@ -380,6 +400,15 @@ export default function UserManagementPage() {
                                 >
                                   {u.is_active ? <ShieldAlert className="w-4 h-4" /> : <ShieldCheck className="w-4 h-4" />}
                                 </button>
+                                {!u.phone && (
+                                  <button
+                                    onClick={() => { setPhoneEditId(u.id); setPhoneValue(''); }}
+                                    className="p-1.5 rounded text-gray-400 hover:text-primary-600 hover:bg-primary-50"
+                                    title="Add mobile number (repairs SMS sign-in)"
+                                  >
+                                    <Phone className="w-4 h-4" />
+                                  </button>
+                                )}
                               </>
                             )}
                           </div>
@@ -459,6 +488,37 @@ export default function UserManagementPage() {
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {phoneEditId && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40" onClick={() => setPhoneEditId(null)}>
+          <div className="bg-white rounded-xl shadow-xl max-w-md w-full p-5" onClick={(e) => e.stopPropagation()}>
+            <h3 className="font-semibold text-gray-900">Add mobile number</h3>
+            <p className="text-sm text-gray-500 mt-1">
+              This account has no mobile number on file, so it cannot receive the SMS code needed to sign in. Enter the
+              account holder's Philippine mobile number (09XXXXXXXXX) to restore SMS access.
+            </p>
+            <input
+              type="tel"
+              value={phoneValue}
+              onChange={(e) => setPhoneValue(e.target.value)}
+              placeholder="09XXXXXXXXX"
+              className="input-field mt-3"
+              autoFocus
+            />
+            <div className="flex justify-end gap-2 mt-4">
+              <button onClick={() => setPhoneEditId(null)} className="btn-secondary">Cancel</button>
+              <button
+                onClick={() => handleSetPhone(phoneEditId)}
+                disabled={actionLoading === phoneEditId || phoneValue.trim().length === 0}
+                className="btn-primary inline-flex items-center gap-2"
+              >
+                {actionLoading === phoneEditId && <Loader2 className="w-4 h-4 animate-spin" />}
+                Save number
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

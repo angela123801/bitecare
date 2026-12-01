@@ -433,6 +433,49 @@ Deno.serve(async (req: Request) => {
       return json({ ok: true });
     }
 
+    // ---------- Set mobile number ----------
+    // Repairs accounts whose mobile number is missing or wrong, which locks
+    // them out of SMS-only authentication: without a number no code can ever
+    // be sent. Admin+ only. The new number is normalized and uniqueness-checked
+    // here because the phone is a resident's login ID; verification of the new
+    // number is left to the account's own next sign-in or contact-change flow.
+    if (action === 'set-phone') {
+      const { userId, phone } = body as { userId: string; phone?: string };
+      if (!userId || !phone) return json({ error: 'Account and mobile number are required' }, 400);
+
+      const normalized = phone.replace(/\D/g, '').replace(/^63/, '0');
+      if (!/^0\d{10}$/.test(normalized)) {
+        return json({ error: 'Enter a valid Philippine mobile number (09XXXXXXXXX)' }, 400);
+      }
+
+      // A resident's mobile number IS their login ID, so it must be unique.
+      const { data: taken } = await adminClient.rpc('get_user_by_login_id', {
+        p_login_id: normalized,
+      });
+      if (taken && !(taken as Record<string, unknown>).error) {
+        const existing = taken as Record<string, unknown>;
+        if (String(existing.id) !== userId) {
+          return json({ error: 'That mobile number is already registered to another account' }, 409);
+        }
+      }
+
+      const { error: updErr } = await adminClient
+        .from('profiles')
+        .update({ phone: normalized })
+        .eq('id', userId);
+      if (updErr) return json({ error: updErr.message }, 500);
+
+      await adminClient.from('audit_logs').insert({
+        actor_id: user.id,
+        action: 'account_phone_set',
+        entity_type: 'account',
+        entity_id: userId,
+        new_values: { phone_masked: maskPhone(normalized) },
+      });
+
+      return json({ ok: true, phone_masked: maskPhone(normalized) });
+    }
+
     return json({ error: 'Unknown action' }, 400);
   } catch (err) {
     return json({ error: err instanceof Error ? err.message : 'Unexpected error' }, 500);

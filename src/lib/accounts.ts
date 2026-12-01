@@ -83,3 +83,8 @@ export function resendAccountOtp(userId: string): Promise<ResendResult> {
 export function verifyAccountOtp(userId: string, otp: string): Promise<{ ok: boolean }> {
   return invoke<{ ok: boolean }>({ action: 'verify', userId, otp });
 }
+
+/** Admin repair for an account whose mobile number is missing or unreachable. */
+export function setAccountPhone(userId: string, phone: string): Promise<{ ok: boolean; phone_masked: string }> {
+  return invoke<{ ok: boolean; phone_masked: string }>({ action: 'set-phone', userId, phone });
+}
