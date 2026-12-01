@@ -10,14 +10,12 @@ import OtpPanel from '@/components/auth/OtpPanel';
 import {
   sendOtp,
   verifyOtp,
-  betaLogin,
   otpDeliveryMessage,
   OtpError,
   type OtpChannel,
   type OtpChannelOption,
 } from '@/lib/otp';
 import { normalizePhMobile, isValidPhMobile } from '@/lib/utils';
-import { BETA_TESTING } from '@/config/constants';
 
 export default function LoginPage() {
   const { applySession, signOut } = useAuth();
@@ -39,7 +37,7 @@ export default function LoginPage() {
 
   const [step, setStep] = useState<'input' | 'otp'>('input');
   const [channels, setChannels] = useState<OtpChannelOption[]>([]);
-  const [selectedChannel, setSelectedChannel] = useState<OtpChannel>('email');
+  const [selectedChannel, setSelectedChannel] = useState<OtpChannel>('sms');
   const [destinationMasked, setDestinationMasked] = useState('');
   const [expiresIn, setExpiresIn] = useState(300);
   const [resendIn, setResendIn] = useState(60);
@@ -95,24 +93,6 @@ export default function LoginPage() {
     setIdentifier(id);
     setLoading(true);
     try {
-      if (BETA_TESTING) {
-        // Beta mode: skip SMS OTP. The server still checks the password and
-        // resolves the account before issuing a session — wrong credentials
-        // are rejected exactly as in the normal flow.
-        const result = await betaLogin({ identifier: id, password });
-        if (!result.access_token || !result.refresh_token) {
-          throw new OtpError('Could not start your session. Please try again.');
-        }
-        const profile = await applySession(result.access_token, result.refresh_token);
-        if (preselectedRole && profile && profile.role !== preselectedRole) {
-          await signOut();
-          setError(`${ROLE_MISMATCH_MESSAGE} This is a ${ROLE_LABELS[profile.role]} account.`);
-          return;
-        }
-        navigate('/dashboard', { replace: true });
-        return;
-      }
-
       // Send the code immediately. The server resolves the account, checks the
       // password and sends the SMS in a single request, so there is no extra
       // round trip before the message goes out. SMS is the only method, for

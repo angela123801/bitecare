@@ -89,7 +89,7 @@ export default function RoleSelectionPage() {
             alt="BiteCare Logo"
             width={192}
             height={192}
-            fetchpriority="high"
+            fetchPriority="high"
             decoding="async"
             className="w-24 h-24 mx-auto mb-4 drop-shadow-md"
           />
