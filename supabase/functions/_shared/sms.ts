@@ -1,6 +1,15 @@
 // SMS delivery shared by the sign-in (otp) and account-creation (account-admin)
-// functions. TextBee is the primary gateway (an Android phone with two SIMs);
-// Semaphore is the fallback. Codes and full numbers never reach the logs.
+// functions. SMS Gateway for Android (sms-gate.app) is the only default
+// provider. TextBee and Semaphore stay available but are used only when listed
+// in SMS_FALLBACK_PROVIDERS. Codes and full numbers never reach the logs.
+
+const SMSGATE_USERNAME = Deno.env.get('SMSGATE_USERNAME');
+const SMSGATE_PASSWORD = Deno.env.get('SMSGATE_PASSWORD');
+const SMSGATE_DEVICE_ID = Deno.env.get('SMSGATE_DEVICE_ID');
+const SMSGATE_SIM_NUMBER = Deno.env.get('SMSGATE_SIM_NUMBER');
+const SMSGATE_BASE = (Deno.env.get('SMSGATE_URL') || 'https://api.sms-gate.app').replace(/\/+$/, '');
+const FALLBACKS = (Deno.env.get('SMS_FALLBACK_PROVIDERS') ?? '')
+  .split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
 
 const TEXTBEE_API_KEY = Deno.env.get('TEXTBEE_API_KEY');
 const TEXTBEE_DEVICE_ID = Deno.env.get('TEXTBEE_DEVICE_ID');
@@ -13,6 +22,8 @@ const TEXTBEE_BASE = 'https://api.textbee.dev/api/v1/gateway';
 // ~10-11s after, so the status has to be watched well past the first second.
 const TEXTBEE_WATCH_MS = 14000;
 const TEXTBEE_POLL_MS = 1500;
+const SMSGATE_WATCH_MS = 20000;
+const SMSGATE_POLL_MS = 2000;
 const REQUEST_TIMEOUT_MS = 10000;
 
 export type SmsErrorKind =
@@ -29,8 +40,10 @@ export type SmsErrorKind =
   | 'device_send_failed'
   | 'not_confirmed';
 
+type Provider = 'smsgate' | 'textbee' | 'semaphore';
+
 export interface SmsAttempt {
-  provider: 'textbee' | 'semaphore';
+  provider: Provider;
   sim?: number;
   status: 'delivered' | 'sent' | 'accepted' | 'failed';
   http_status?: number;
@@ -46,7 +59,7 @@ export interface SmsReport {
   ok: boolean;
   /** Best confirmed state: delivered > sent (carrier accepted) > accepted (provider queued). */
   status: 'delivered' | 'sent' | 'accepted' | 'failed' | 'not_configured';
-  provider?: 'textbee' | 'semaphore';
+  provider?: Provider;
   messageId?: string;
   attempts: SmsAttempt[];
 }
@@ -77,8 +90,12 @@ export function maskPhone(phone: string): string {
   return `${digits.slice(0, 4)}****${digits.slice(-2)}`;
 }
 
+const smsgateReady = () => Boolean(SMSGATE_USERNAME && SMSGATE_PASSWORD);
+const textbeeReady = () => FALLBACKS.includes('textbee') && Boolean(TEXTBEE_API_KEY);
+const semaphoreReady = () => FALLBACKS.includes('semaphore') && Boolean(SEMAPHORE_API_KEY);
+
 export function smsConfigured(): boolean {
-  return Boolean(TEXTBEE_API_KEY || SEMAPHORE_API_KEY);
+  return smsgateReady() || textbeeReady() || semaphoreReady();
 }
 
 function sleep(ms: number) {
@@ -103,8 +120,110 @@ function classifyHttp(status: number): SmsErrorKind {
   return 'provider_rejected';
 }
 
+function safeDetail(raw: string): string {
+  let text = raw.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  for (const secret of [SEMAPHORE_API_KEY, SMSGATE_PASSWORD, TEXTBEE_API_KEY]) {
+    if (secret) text = text.split(secret).join('***');
+  }
+  return text.slice(0, 160);
+}
+
 function classifyThrown(err: unknown): SmsErrorKind {
   return err instanceof DOMException && err.name === 'AbortError' ? 'timeout' : 'network';
+}
+
+// ------------------------------------------------------------ SMS Gateway
+// API: https://docs.sms-gate.app/features/sending-messages/ (Basic auth,
+// POST /3rdparty/v1/messages, then GET /3rdparty/v1/messages/{id}).
+
+function smsgateHeaders() {
+  return {
+    'Content-Type': 'application/json',
+    Authorization: `Basic ${btoa(`${SMSGATE_USERNAME}:${SMSGATE_PASSWORD}`)}`,
+  };
+}
+
+function smsgateRecipientError(body: Record<string, unknown> | null): string | undefined {
+  const recipients = Array.isArray(body?.recipients) ? (body!.recipients as Record<string, unknown>[]) : [];
+  const err = recipients.find((r) => r.error)?.error;
+  return err ? safeDetail(String(err)) : undefined;
+}
+
+async function watchSmsgateMessage(id: string): Promise<Partial<SmsAttempt>> {
+  const deadline = Date.now() + SMSGATE_WATCH_MS;
+  let last = 'Pending';
+  while (Date.now() < deadline) {
+    await sleep(SMSGATE_POLL_MS);
+    try {
+      const res = await timedFetch(`${SMSGATE_BASE}/3rdparty/v1/messages/${encodeURIComponent(id)}`, {
+        headers: smsgateHeaders(),
+      });
+      if (!res.ok) continue;
+      const body = await res.json().catch(() => null) as Record<string, unknown> | null;
+      last = String(body?.state ?? last);
+      if (last === 'Delivered') return { status: 'delivered' };
+      if (last === 'Failed') {
+        return {
+          status: 'failed',
+          error_kind: 'device_send_failed',
+          error_name: 'Failed',
+          error_detail: smsgateRecipientError(body),
+        };
+      }
+    } catch {
+      // Keep watching until the deadline.
+    }
+  }
+  // Sent = the carrier accepted it; the delivery receipt can lag behind.
+  if (last === 'Sent') return { status: 'sent' };
+  // Pending = the phone never picked it up; Processed = handed to Android but
+  // unconfirmed. Neither is proof of sending, so neither counts as success.
+  return { status: 'failed', error_kind: 'not_confirmed', error_name: last };
+}
+
+async function sendViaSmsgate(to: string, text: string, attempts: SmsAttempt[]): Promise<SmsAttempt | null> {
+  const sim = SMSGATE_SIM_NUMBER && Number.isFinite(Number(SMSGATE_SIM_NUMBER)) ? Number(SMSGATE_SIM_NUMBER) : undefined;
+  const attempt: SmsAttempt = { provider: 'smsgate', status: 'failed', ...(sim ? { sim } : {}) };
+  attempts.push(attempt);
+  try {
+    const res = await timedFetch(`${SMSGATE_BASE}/3rdparty/v1/messages`, {
+      method: 'POST',
+      headers: smsgateHeaders(),
+      body: JSON.stringify({
+        textMessage: { text },
+        phoneNumbers: [toE164Ph(to)],
+        withDeliveryReport: true,
+        // A code is useless after it expires, so the phone must not send it late.
+        ttl: 300,
+        ...(SMSGATE_DEVICE_ID ? { deviceId: SMSGATE_DEVICE_ID } : {}),
+        ...(sim ? { simNumber: sim } : {}),
+      }),
+    });
+    attempt.http_status = res.status;
+    const raw = await res.text().catch(() => '');
+    if (!res.ok) {
+      attempt.error_kind = classifyHttp(res.status);
+      attempt.error_detail = safeDetail(raw);
+      return null;
+    }
+    const body = (() => { try { return JSON.parse(raw); } catch { return null; } })() as Record<string, unknown> | null;
+    const id = typeof body?.id === 'string' ? body.id : undefined;
+    attempt.message_id = id;
+    if (!id) {
+      attempt.error_kind = 'provider_rejected';
+      attempt.error_detail = safeDetail(raw);
+      return null;
+    }
+    if (body?.state === 'Failed') {
+      Object.assign(attempt, { error_kind: 'device_send_failed', error_name: 'Failed', error_detail: smsgateRecipientError(body) });
+      return null;
+    }
+    Object.assign(attempt, await watchSmsgateMessage(id));
+    return attempt.status === 'failed' ? null : attempt;
+  } catch (err) {
+    attempt.error_kind = classifyThrown(err);
+    return null;
+  }
 }
 
 // ---------------------------------------------------------------- TextBee
@@ -268,11 +387,7 @@ function semaphoreErrorKind(detail: string, httpStatus?: number): SmsErrorKind {
   return httpStatus ? classifyHttp(httpStatus) : 'provider_rejected';
 }
 
-function safeDetail(raw: string): string {
-  let text = raw.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
-  if (SEMAPHORE_API_KEY) text = text.split(SEMAPHORE_API_KEY).join('***');
-  return text.slice(0, 160);
-}
+
 
 async function sendViaSemaphore(to: string, text: string, attempts: SmsAttempt[]): Promise<SmsAttempt | null> {
   const attempt: SmsAttempt = { provider: 'semaphore', status: 'failed' };
@@ -328,17 +443,27 @@ export function auditAttempts(report: SmsReport) {
 }
 
 /**
- * Send a text to a normalised 09XXXXXXXXX number, trying each SIM on the
- * TextBee phone and then Semaphore. Success is only reported once a provider
- * confirms the message; the full attempt trail is returned for audit logging.
+ * Send a text to a normalised 09XXXXXXXXX number through SMS Gateway, then
+ * through any opted-in fallbacks in the order listed. Success is only reported
+ * once a provider confirms the message; the attempt trail is returned for
+ * audit logging.
  */
 export async function sendSms(to: string, text: string): Promise<SmsReport> {
   const attempts: SmsAttempt[] = [];
   if (!smsConfigured()) return { ok: false, status: 'not_configured', attempts };
 
-  const winner =
-    (TEXTBEE_API_KEY ? await sendViaTextbee(to, text, attempts) : null) ??
-    (SEMAPHORE_API_KEY ? await sendViaSemaphore(to, text, attempts) : null);
+  const chain: (() => Promise<SmsAttempt | null>)[] = [];
+  if (smsgateReady()) chain.push(() => sendViaSmsgate(to, text, attempts));
+  for (const name of FALLBACKS) {
+    if (name === 'textbee' && textbeeReady()) chain.push(() => sendViaTextbee(to, text, attempts));
+    if (name === 'semaphore' && semaphoreReady()) chain.push(() => sendViaSemaphore(to, text, attempts));
+  }
+
+  let winner: SmsAttempt | null = null;
+  for (const step of chain) {
+    winner = await step();
+    if (winner) break;
+  }
 
   const report: SmsReport = winner
     ? { ok: true, status: winner.status as SmsReport['status'], provider: winner.provider, messageId: winner.message_id, attempts }
