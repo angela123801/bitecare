@@ -1,7 +1,14 @@
 // SMS delivery shared by the sign-in (otp) and account-creation (account-admin)
-// functions. Semaphore (semaphore.co) is the default provider. SMS Gateway and
-// TextBee stay available but are used only when listed in
-// SMS_FALLBACK_PROVIDERS. Codes and full numbers never reach the logs.
+// functions. MessageCore's SMS Gateway (com.smsrelay.app, api.infinireach.io) is
+// the default provider. Semaphore, SMS Gateway and TextBee stay available but
+// are used only when listed in SMS_FALLBACK_PROVIDERS. Codes and full numbers
+// never reach the logs.
+
+const MC_API_KEY = Deno.env.get('MESSAGECORE_API_KEY');
+const MC_FROM = Deno.env.get('MESSAGECORE_FROM_NUMBER');
+const MC_BASE = 'https://api.infinireach.io';
+const MC_WATCH_MS = 20000;
+const MC_POLL_MS = 2000;
 
 const SMSGATE_USERNAME = Deno.env.get('SMSGATE_USERNAME');
 const SMSGATE_PASSWORD = Deno.env.get('SMSGATE_PASSWORD');
@@ -42,7 +49,7 @@ export type SmsErrorKind =
   | 'device_send_failed'
   | 'not_confirmed';
 
-type Provider = 'smsgate' | 'textbee' | 'semaphore';
+type Provider = 'messagecore' | 'smsgate' | 'textbee' | 'semaphore';
 
 export interface SmsAttempt {
   provider: Provider;
@@ -92,12 +99,13 @@ export function maskPhone(phone: string): string {
   return `${digits.slice(0, 4)}****${digits.slice(-2)}`;
 }
 
+const messagecoreReady = () => Boolean(MC_API_KEY && MC_FROM);
 const smsgateReady = () => Boolean(SMSGATE_USERNAME && SMSGATE_PASSWORD);
 const textbeeReady = () => Boolean(TEXTBEE_API_KEY);
 const semaphoreReady = () => Boolean(SEMAPHORE_API_KEY);
 
 export function smsConfigured(): boolean {
-  return semaphoreReady() || smsgateReady() || textbeeReady();
+  return messagecoreReady() || semaphoreReady() || smsgateReady() || textbeeReady();
 }
 
 function sleep(ms: number) {
@@ -124,7 +132,7 @@ function classifyHttp(status: number): SmsErrorKind {
 
 function safeDetail(raw: string): string {
   let text = raw.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
-  for (const secret of [SEMAPHORE_API_KEY, SMSGATE_PASSWORD, TEXTBEE_API_KEY]) {
+  for (const secret of [SEMAPHORE_API_KEY, SMSGATE_PASSWORD, TEXTBEE_API_KEY, MC_API_KEY]) {
     if (secret) text = text.split(secret).join('***');
   }
   return text.slice(0, 160);
@@ -221,6 +229,80 @@ async function sendViaSmsgate(to: string, text: string, attempts: SmsAttempt[]):
       return null;
     }
     Object.assign(attempt, await watchSmsgateMessage(id));
+    return attempt.status === 'failed' ? null : attempt;
+  } catch (err) {
+    attempt.error_kind = classifyThrown(err);
+    return null;
+  }
+}
+
+// --------------------------------------------------------- MessageCore
+// API: https://infinireach.io/docs/api (X-API-Key header,
+// POST /api/v1/messages, then GET /api/v1/messages/{id}).
+
+/**
+ * Poll the message status until the line reports sent, delivered or failed.
+ * Queued is not proof of sending, so it only counts as accepted.
+ */
+async function watchMcMessage(id: string): Promise<Partial<SmsAttempt>> {
+  const deadline = Date.now() + MC_WATCH_MS;
+  let last = 'queued';
+  while (Date.now() < deadline) {
+    await sleep(MC_POLL_MS);
+    try {
+      const res = await timedFetch(`${MC_BASE}/api/v1/messages/${encodeURIComponent(id)}`, {
+        headers: { 'X-API-Key': MC_API_KEY! },
+      });
+      if (!res.ok) continue;
+      const body = await res.json().catch(() => null) as Record<string, unknown> | null;
+      const msg = (body?.message ?? body) as Record<string, unknown> | null;
+      last = String(msg?.status ?? last).toLowerCase();
+      if (last === 'delivered') return { status: 'delivered' };
+      if (last === 'failed') return { status: 'failed', error_kind: 'device_send_failed', error_name: 'failed' };
+    } catch {
+      // Keep watching until the deadline.
+    }
+  }
+  if (last === 'sent') return { status: 'sent' };
+  if (last === 'queued') return { status: 'accepted' };
+  return { status: 'failed', error_kind: 'not_confirmed', error_name: last };
+}
+
+async function sendViaMessagecore(to: string, text: string, attempts: SmsAttempt[]): Promise<SmsAttempt | null> {
+  const attempt: SmsAttempt = { provider: 'messagecore', status: 'failed' };
+  attempts.push(attempt);
+  try {
+    const res = await timedFetch(`${MC_BASE}/api/v1/messages`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-API-Key': MC_API_KEY! },
+      body: JSON.stringify({
+        to: toE164Ph(to),
+        from: MC_FROM,
+        channel: 'sms',
+        message: text,
+      }),
+    });
+    attempt.http_status = res.status;
+    const raw = await res.text().catch(() => '');
+    if (!res.ok) {
+      attempt.error_kind = classifyHttp(res.status);
+      attempt.error_detail = safeDetail(raw);
+      return null;
+    }
+    const body = (() => { try { return JSON.parse(raw); } catch { return null; } })() as Record<string, unknown> | null;
+    if (body?.success === false) {
+      attempt.error_kind = 'provider_rejected';
+      attempt.error_detail = safeDetail(raw);
+      return null;
+    }
+    const id = typeof body?.messageId === 'string' ? body.messageId : undefined;
+    attempt.message_id = id;
+    if (!id) {
+      attempt.error_kind = 'provider_rejected';
+      attempt.error_detail = safeDetail(raw);
+      return null;
+    }
+    Object.assign(attempt, await watchMcMessage(id));
     return attempt.status === 'failed' ? null : attempt;
   } catch (err) {
     attempt.error_kind = classifyThrown(err);
@@ -475,7 +557,7 @@ export function auditAttempts(report: SmsReport) {
 }
 
 /**
- * Send a text to a normalised 09XXXXXXXXX number through Semaphore, then
+ * Send a text to a normalised 09XXXXXXXXX number through MessageCore, then
  * through any opted-in fallbacks in the order listed. Success is only reported
  * once a provider confirms the message; the attempt trail is returned for
  * audit logging.
@@ -485,16 +567,19 @@ export async function sendSms(to: string, text: string): Promise<SmsReport> {
   if (!smsConfigured()) return { ok: false, status: 'not_configured', attempts };
 
   const chain: (() => Promise<SmsAttempt | null>)[] = [];
-  if (semaphoreReady()) chain.push(() => sendViaSemaphore(to, text, attempts));
+  if (messagecoreReady()) chain.push(() => sendViaMessagecore(to, text, attempts));
   for (const name of EXTRA_PROVIDERS) {
+    if (name === 'semaphore' && semaphoreReady() && !attempts.some((a) => a.provider === 'semaphore')) {
+      chain.push(() => sendViaSemaphore(to, text, attempts));
+    }
     if (name === 'smsgate' && smsgateReady() && !attempts.some((a) => a.provider === 'smsgate')) {
       chain.push(() => sendViaSmsgate(to, text, attempts));
     }
     if (name === 'textbee' && textbeeReady() && !attempts.some((a) => a.provider === 'textbee')) {
       chain.push(() => sendViaTextbee(to, text, attempts));
     }
-    if (name === 'semaphore' && semaphoreReady() && !attempts.some((a) => a.provider === 'semaphore')) {
-      chain.push(() => sendViaSemaphore(to, text, attempts));
+    if (name === 'messagecore' && messagecoreReady() && !attempts.some((a) => a.provider === 'messagecore')) {
+      chain.push(() => sendViaMessagecore(to, text, attempts));
     }
   }
 
@@ -502,6 +587,18 @@ export async function sendSms(to: string, text: string): Promise<SmsReport> {
   for (const step of chain) {
     winner = await step();
     if (winner) break;
+  }
+
+  if (!winner && attempts.length === 0) {
+    // Credentials exist but no provider is enabled on the default path, so the
+    // audit trail has to say why nothing was tried.
+    attempts.push({
+      provider: messagecoreReady() ? 'messagecore' : semaphoreReady() ? 'semaphore' : 'smsgate',
+      status: 'failed',
+      error_kind: 'provider_unavailable',
+      error_name: 'not_enabled',
+      error_detail: 'Provider credentials exist but SMS_FALLBACK_PROVIDERS does not enable it',
+    });
   }
 
   const report: SmsReport = winner
