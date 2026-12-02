@@ -7,8 +7,10 @@
 const MC_API_KEY = Deno.env.get('MESSAGECORE_API_KEY');
 const MC_FROM = Deno.env.get('MESSAGECORE_FROM_NUMBER');
 const MC_BASE = 'https://api.infinireach.io';
-const MC_WATCH_MS = 20000;
-const MC_POLL_MS = 2000;
+const MC_WATCH_MS = 45000;
+const MC_POLL_MS = 3000;
+// The send itself can take over 30s to be accepted.
+const MC_SEND_TIMEOUT_MS = 45000;
 
 const SMSGATE_USERNAME = Deno.env.get('SMSGATE_USERNAME');
 const SMSGATE_PASSWORD = Deno.env.get('SMSGATE_PASSWORD');
@@ -112,9 +114,9 @@ function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function timedFetch(url: string, init: RequestInit = {}): Promise<Response> {
+async function timedFetch(url: string, init: RequestInit = {}, timeoutMs = REQUEST_TIMEOUT_MS): Promise<Response> {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     return await fetch(url, { ...init, signal: ctrl.signal });
   } finally {
@@ -265,6 +267,7 @@ async function watchMcMessage(id: string): Promise<Partial<SmsAttempt>> {
   }
   if (last === 'sent') return { status: 'sent' };
   if (last === 'queued') return { status: 'accepted' };
+  // sending/retrying with no final state: the phone is struggling to send.
   return { status: 'failed', error_kind: 'not_confirmed', error_name: last };
 }
 
@@ -281,7 +284,7 @@ async function sendViaMessagecore(to: string, text: string, attempts: SmsAttempt
         channel: 'sms',
         message: text,
       }),
-    });
+    }, MC_SEND_TIMEOUT_MS);
     attempt.http_status = res.status;
     const raw = await res.text().catch(() => '');
     if (!res.ok) {
@@ -503,7 +506,8 @@ async function watchSemaphoreMessage(id: string): Promise<Partial<SmsAttempt>> {
     : { status: 'failed', error_kind: 'not_confirmed', error_name: last };
 }
 
-async function sendViaSemaphore(to: string, text: string, attempts: SmsAttempt[]): Promise<SmsAttempt | null> {  const attempt: SmsAttempt = { provider: 'semaphore', status: 'failed' };
+async function sendViaSemaphore(to: string, text: string, attempts: SmsAttempt[]): Promise<SmsAttempt | null> {
+  const attempt: SmsAttempt = { provider: 'semaphore', status: 'failed' };
   attempts.push(attempt);
   try {
     const res = await timedFetch('https://api.semaphore.co/api/v4/messages', {
