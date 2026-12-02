@@ -3,7 +3,7 @@
   "functions": {
     "account-admin": {
       "hasChanged": false,
-      "hash": "8fe0d0d3ed3a15bdadc010e5be4b8f1bc346b0439f620eaf8db0251a2d54ea7d6adb98d441e550ab8ef1162899bac6e65ab1e190b247afc5be00f9db27b64846"
+      "hash": "8fe0d0d3ed3a15bdadc010e5be4b8f1bc346b0439f620eaf8db0251a2d54ea7da08eff749515fa4d7825095e54642d065c0d9cbb7a87d5097b68fe40a9db4bc7"
     },
     "facility-geo": {
       "hasChanged": false,
@@ -11,7 +11,7 @@
     },
     "otp": {
       "hasChanged": false,
-      "hash": "368077cdcaa75e655b9cc5ff3c32b16e5a05100faf34a858fc99ca2cfbd565ef6adb98d441e550ab8ef1162899bac6e65ab1e190b247afc5be00f9db27b64846"
+      "hash": "368077cdcaa75e655b9cc5ff3c32b16e5a05100faf34a858fc99ca2cfbd565efa08eff749515fa4d7825095e54642d065c0d9cbb7a87d5097b68fe40a9db4bc7"
     }
   }
 }

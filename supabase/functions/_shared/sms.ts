@@ -1,14 +1,14 @@
 // SMS delivery shared by the sign-in (otp) and account-creation (account-admin)
-// functions. SMS Gateway for Android (sms-gate.app) is the only default
-// provider. TextBee and Semaphore stay available but are used only when listed
-// in SMS_FALLBACK_PROVIDERS. Codes and full numbers never reach the logs.
+// functions. Semaphore (semaphore.co) is the default provider. SMS Gateway and
+// TextBee stay available but are used only when listed in
+// SMS_FALLBACK_PROVIDERS. Codes and full numbers never reach the logs.
 
 const SMSGATE_USERNAME = Deno.env.get('SMSGATE_USERNAME');
 const SMSGATE_PASSWORD = Deno.env.get('SMSGATE_PASSWORD');
 const SMSGATE_DEVICE_ID = Deno.env.get('SMSGATE_DEVICE_ID');
 const SMSGATE_SIM_NUMBER = Deno.env.get('SMSGATE_SIM_NUMBER');
 const SMSGATE_BASE = (Deno.env.get('SMSGATE_URL') || 'https://api.sms-gate.app').replace(/\/+$/, '');
-const FALLBACKS = (Deno.env.get('SMS_FALLBACK_PROVIDERS') ?? '')
+const EXTRA_PROVIDERS = (Deno.env.get('SMS_FALLBACK_PROVIDERS') ?? '')
   .split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
 
 const TEXTBEE_API_KEY = Deno.env.get('TEXTBEE_API_KEY');
@@ -24,6 +24,8 @@ const TEXTBEE_WATCH_MS = 14000;
 const TEXTBEE_POLL_MS = 1500;
 const SMSGATE_WATCH_MS = 20000;
 const SMSGATE_POLL_MS = 2000;
+const SEMAPHORE_WATCH_MS = 12000;
+const SEMAPHORE_POLL_MS = 2000;
 const REQUEST_TIMEOUT_MS = 10000;
 
 export type SmsErrorKind =
@@ -91,11 +93,11 @@ export function maskPhone(phone: string): string {
 }
 
 const smsgateReady = () => Boolean(SMSGATE_USERNAME && SMSGATE_PASSWORD);
-const textbeeReady = () => FALLBACKS.includes('textbee') && Boolean(TEXTBEE_API_KEY);
-const semaphoreReady = () => FALLBACKS.includes('semaphore') && Boolean(SEMAPHORE_API_KEY);
+const textbeeReady = () => Boolean(TEXTBEE_API_KEY);
+const semaphoreReady = () => Boolean(SEMAPHORE_API_KEY);
 
 export function smsConfigured(): boolean {
-  return smsgateReady() || textbeeReady() || semaphoreReady();
+  return semaphoreReady() || smsgateReady() || textbeeReady();
 }
 
 function sleep(ms: number) {
@@ -389,8 +391,37 @@ function semaphoreErrorKind(detail: string, httpStatus?: number): SmsErrorKind {
 
 
 
-async function sendViaSemaphore(to: string, text: string, attempts: SmsAttempt[]): Promise<SmsAttempt | null> {
-  const attempt: SmsAttempt = { provider: 'semaphore', status: 'failed' };
+/**
+ * Poll the message status until the network accepts or rejects it. A message
+ * still queued when the window closes counts as accepted, not delivered.
+ */
+async function watchSemaphoreMessage(id: string): Promise<Partial<SmsAttempt>> {
+  const deadline = Date.now() + SEMAPHORE_WATCH_MS;
+  let last = 'Queued';
+  while (Date.now() < deadline) {
+    await sleep(SEMAPHORE_POLL_MS);
+    try {
+      const res = await timedFetch(`https://api.semaphore.co/api/v4/messages/${encodeURIComponent(id)}?apikey=${encodeURIComponent(SEMAPHORE_API_KEY!)}`);
+      if (!res.ok) continue;
+      const body = await res.json().catch(() => null) as Record<string, unknown> | null;
+      const recipients = Array.isArray(body?.recipients) ? (body!.recipients as Record<string, unknown>[]) : [];
+      const status = String(recipients[0]?.status ?? body?.status ?? last);
+      last = status;
+      if (status === 'Sent') return { status: 'sent' };
+      if (status === 'Failed' || status === 'Refunded') {
+        return { status: 'failed', error_kind: 'provider_rejected', error_name: status };
+      }
+    } catch {
+      // Keep watching until the deadline.
+    }
+  }
+  // Queued/Pending: the provider has it but the network has not confirmed.
+  return last === 'Queued' || last === 'Pending'
+    ? { status: 'accepted' }
+    : { status: 'failed', error_kind: 'not_confirmed', error_name: last };
+}
+
+async function sendViaSemaphore(to: string, text: string, attempts: SmsAttempt[]): Promise<SmsAttempt | null> {  const attempt: SmsAttempt = { provider: 'semaphore', status: 'failed' };
   attempts.push(attempt);
   try {
     const res = await timedFetch('https://api.semaphore.co/api/v4/messages', {
@@ -428,8 +459,9 @@ async function sendViaSemaphore(to: string, text: string, attempts: SmsAttempt[]
     }
     const id = first.message_id ?? first.messageId;
     attempt.message_id = id !== undefined ? String(id) : undefined;
-    attempt.status = status === 'sent' ? 'sent' : 'accepted';
-    return attempt;
+    if (attempt.message_id) Object.assign(attempt, await watchSemaphoreMessage(attempt.message_id));
+    else attempt.status = 'accepted';
+    return attempt.status === 'failed' ? null : attempt;
   } catch (err) {
     attempt.error_kind = classifyThrown(err);
     return null;
@@ -443,7 +475,7 @@ export function auditAttempts(report: SmsReport) {
 }
 
 /**
- * Send a text to a normalised 09XXXXXXXXX number through SMS Gateway, then
+ * Send a text to a normalised 09XXXXXXXXX number through Semaphore, then
  * through any opted-in fallbacks in the order listed. Success is only reported
  * once a provider confirms the message; the attempt trail is returned for
  * audit logging.
@@ -453,10 +485,17 @@ export async function sendSms(to: string, text: string): Promise<SmsReport> {
   if (!smsConfigured()) return { ok: false, status: 'not_configured', attempts };
 
   const chain: (() => Promise<SmsAttempt | null>)[] = [];
-  if (smsgateReady()) chain.push(() => sendViaSmsgate(to, text, attempts));
-  for (const name of FALLBACKS) {
-    if (name === 'textbee' && textbeeReady()) chain.push(() => sendViaTextbee(to, text, attempts));
-    if (name === 'semaphore' && semaphoreReady()) chain.push(() => sendViaSemaphore(to, text, attempts));
+  if (semaphoreReady()) chain.push(() => sendViaSemaphore(to, text, attempts));
+  for (const name of EXTRA_PROVIDERS) {
+    if (name === 'smsgate' && smsgateReady() && !attempts.some((a) => a.provider === 'smsgate')) {
+      chain.push(() => sendViaSmsgate(to, text, attempts));
+    }
+    if (name === 'textbee' && textbeeReady() && !attempts.some((a) => a.provider === 'textbee')) {
+      chain.push(() => sendViaTextbee(to, text, attempts));
+    }
+    if (name === 'semaphore' && semaphoreReady() && !attempts.some((a) => a.provider === 'semaphore')) {
+      chain.push(() => sendViaSemaphore(to, text, attempts));
+    }
   }
 
   let winner: SmsAttempt | null = null;
