@@ -94,7 +94,7 @@ export default function MobileRoleSelectionPage() {
           </button>
           <button
             type="button"
-            onClick={() => navigate('/register-facility')}
+            onClick={() => navigate('/register-facility-admin')}
             className="flex w-full items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-white/15 hover:bg-white/25 backdrop-blur-sm text-white text-sm font-medium border border-white/25 transition-colors"
           >
             <Building2 className="w-4 h-4" />

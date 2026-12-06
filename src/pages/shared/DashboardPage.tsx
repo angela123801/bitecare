@@ -233,6 +233,29 @@ export default function DashboardPage() {
         </p>
       </div>
 
+      {/* A Facility Administrator without a facility registers it here first. */}
+      {role === 'admin' && profile?.facility_id == null && (
+        <div className="bg-white rounded-xl border border-primary-200 shadow-sm p-6">
+          <div className="flex items-start gap-4">
+            <div className="w-11 h-11 rounded-lg bg-primary-50 text-primary-600 flex items-center justify-center flex-shrink-0">
+              <Building2 className="w-5 h-5" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <h2 className="text-base font-semibold text-gray-900">Register your facility</h2>
+              <p className="text-sm text-gray-500 mt-1">
+                Your administrator account is not yet linked to an Animal Bite
+                Center. Register your facility to start the City Health Office
+                approval. Case management, staff accounts and reports unlock
+                once it is approved.
+              </p>
+              <Link to="/admin/facility-registration" className="btn-primary mt-4 inline-flex items-center gap-2">
+                <Building2 className="w-4 h-4" /> Register facility
+              </Link>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Stats Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {role === 'user' && (

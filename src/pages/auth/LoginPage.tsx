@@ -378,6 +378,15 @@ export default function LoginPage() {
             <p className="text-center text-sm text-white/70 drop-shadow mt-1">
               <Link to={roleChooserTarget} className="hover:underline">Choose a different role</Link>
             </p>
+            <div className="mt-4 text-center">
+              <Link
+                to="/register-facility-admin"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white/15 hover:bg-white/25 backdrop-blur-sm text-white text-sm font-medium border border-white/25 transition-colors"
+              >
+                <Building2 className="w-4 h-4" />
+                Create Facility Administrator Account
+              </Link>
+            </div>
           </>
         )}
 

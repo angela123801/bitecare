@@ -142,7 +142,7 @@ export default function RoleSelectionPage() {
             </button>
 
             <button
-              onClick={() => navigate('/register-facility')}
+              onClick={() => navigate('/register-facility-admin')}
               className="group w-full flex items-center justify-between gap-3 mt-3 rounded-xl border border-white/25 bg-white/15 hover:bg-white/25 px-4 py-3 text-left transition-colors"
             >
               <span className="flex items-center gap-2 text-sm font-medium text-white">
@@ -192,7 +192,7 @@ export default function RoleSelectionPage() {
 
             <p className="text-center mt-6">
               <button
-                onClick={() => navigate('/register-facility')}
+                onClick={() => navigate('/register-facility-admin')}
                 className="inline-flex items-center gap-2 rounded-xl border border-white/25 bg-white/15 hover:bg-white/25 px-4 py-2.5 text-sm font-medium text-white transition-colors"
               >
                 <Building2 className="w-4 h-4" />
@@ -223,7 +223,7 @@ export default function RoleSelectionPage() {
             </p>
             <button
               type="button"
-              onClick={() => navigate('/register-facility')}
+              onClick={() => navigate('/register-facility-admin')}
               className="inline-flex items-center gap-2 rounded-xl border border-white/25 bg-white/15 hover:bg-white/25 px-4 py-2 text-white text-sm font-medium transition-colors"
             >
               <Building2 className="w-4 h-4" />

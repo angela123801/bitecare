@@ -35,6 +35,7 @@ const MobileRoleSelectionPage = lazy(() => import('@/pages/auth/MobileRoleSelect
 const LoginPage = lazy(() => import('@/pages/auth/LoginPage'));
 const RegisterPage = lazy(() => import('@/pages/auth/RegisterPage'));
 const FacilityRegisterPage = lazy(() => import('@/pages/auth/FacilityRegisterPage'));
+const FacilityAdminRegisterPage = lazy(() => import('@/pages/auth/FacilityAdminRegisterPage'));
 const ResetPasswordPage = lazy(() => import('@/pages/auth/ResetPasswordPage'));
 const DashboardPage = lazy(() => import('@/pages/shared/DashboardPage'));
 const ProfilePage = lazy(() => import('@/pages/shared/ProfilePage'));
@@ -97,6 +98,7 @@ export default function App() {
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
             <Route path="/register-facility" element={<FacilityRegisterPage />} />
+            <Route path="/register-facility-admin" element={<FacilityAdminRegisterPage />} />
             <Route path="/reset-password" element={<ResetPasswordPage />} />
 
             {/* Protected */}
@@ -132,6 +134,7 @@ export default function App() {
               <Route path="/admin/users" element={<ProtectedRoute minRole="admin"><UserManagementPage /></ProtectedRoute>} />
               <Route path="/admin/patients" element={<ProtectedRoute minRole="admin"><PatientAssignmentsPage /></ProtectedRoute>} />
               <Route path="/admin/users/new" element={<ProtectedRoute minRole="health_worker"><CreateAccountPage /></ProtectedRoute>} />
+              <Route path="/admin/facility-registration" element={<ProtectedRoute minRole="admin"><FacilityRegisterPage /></ProtectedRoute>} />
               <Route path="/admin/facilities" element={<ProtectedRoute minRole="admin"><FacilityManagementPage /></ProtectedRoute>} />
               <Route path="/admin/education" element={<ProtectedRoute minRole="admin"><EducationManagementPage /></ProtectedRoute>} />
 
