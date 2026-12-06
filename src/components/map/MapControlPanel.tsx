@@ -22,6 +22,8 @@ interface MapControlPanelProps {
   filters: MapFilters;
   onFiltersChange: (filters: MapFilters) => void;
   barangays: BarangayOption[];
+  /** Facility choices for the report filter; empty for residents, who see no facility picker. */
+  facilities: { id: string; name: string }[];
   resultCount: number;
   loading: boolean;
   showMarkers: boolean;
@@ -93,6 +95,7 @@ export default function MapControlPanel({
   filters,
   onFiltersChange,
   barangays,
+  facilities,
   resultCount,
   loading,
   showMarkers,
@@ -288,6 +291,26 @@ export default function MapControlPanel({
               />
               <p className="text-[11px] text-gray-400 mt-1">
                 Leave blank to see every non-listed animal.
+              </p>
+            </div>
+          )}
+
+          {facilities.length > 0 && (
+            <div>
+              <label htmlFor={`${panelId}-facility`} className="block text-xs font-medium text-gray-600 mb-1">Facility</label>
+              <select
+                id={`${panelId}-facility`}
+                value={filters.facilityId}
+                onChange={(e) => set('facilityId', e.target.value)}
+                className="input-field text-sm py-1.5"
+              >
+                <option value="">All facilities</option>
+                {facilities.map((f) => (
+                  <option key={f.id} value={f.id}>{f.name}</option>
+                ))}
+              </select>
+              <p className="text-[11px] text-gray-400 mt-1">
+                Shows only cases assigned to the chosen facility.
               </p>
             </div>
           )}

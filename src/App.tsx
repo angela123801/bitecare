@@ -34,6 +34,7 @@ const AppLayout = lazy(() => import('@/components/layout/AppLayout'));
 const MobileRoleSelectionPage = lazy(() => import('@/pages/auth/MobileRoleSelectionPage'));
 const LoginPage = lazy(() => import('@/pages/auth/LoginPage'));
 const RegisterPage = lazy(() => import('@/pages/auth/RegisterPage'));
+const FacilityRegisterPage = lazy(() => import('@/pages/auth/FacilityRegisterPage'));
 const ResetPasswordPage = lazy(() => import('@/pages/auth/ResetPasswordPage'));
 const DashboardPage = lazy(() => import('@/pages/shared/DashboardPage'));
 const ProfilePage = lazy(() => import('@/pages/shared/ProfilePage'));
@@ -94,6 +95,7 @@ export default function App() {
             <Route path="/roles" element={<MobileRoleSelectionPage />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
+            <Route path="/register-facility" element={<FacilityRegisterPage />} />
             <Route path="/reset-password" element={<ResetPasswordPage />} />
 
             {/* Protected */}

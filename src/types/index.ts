@@ -14,6 +14,7 @@ export interface Profile {
   date_of_birth: string | null;
   is_active: boolean;
   verification_status: 'pending_verification' | 'verified';
+  facility_id: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -58,6 +59,8 @@ export interface MissingAccount {
 
 export type FacilityVerificationStatus = 'verified' | 'unverified' | 'needs_review';
 
+export type FacilityApprovalStatus = 'pending' | 'approved' | 'rejected';
+
 export interface HealthcareFacility {
   id: string;
   name: string;
@@ -75,6 +78,10 @@ export interface HealthcareFacility {
   source: string;
   is_abtc: boolean;
   verified_at: string | null;
+  approval_status: FacilityApprovalStatus;
+  approved_at: string | null;
+  approved_by: string | null;
+  rejection_note: string | null;
   created_by: string;
   created_at: string;
   updated_at: string;

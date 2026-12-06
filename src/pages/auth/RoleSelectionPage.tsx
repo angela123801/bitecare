@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router-dom';
-import { Shield, UserCog, Stethoscope, User, ArrowRight, IdCard, ChevronRight } from 'lucide-react';
+import { Shield, UserCog, Stethoscope, User, ArrowRight, IdCard, ChevronRight, Building2 } from 'lucide-react';
 import { ROLE_LABELS } from '@/config/constants';
 import { MOBILE_LOGIN_ROLES } from '@/lib/navigation';
 import InstallAppButton from '@/components/auth/InstallAppButton';
@@ -111,7 +111,6 @@ export default function RoleSelectionPage() {
                 Create your account to report bites and track your treatment
               </p>
             </div>
-
             <button
               onClick={() => navigate('/register')}
               className="group w-full flex items-center gap-4 bg-white/95 rounded-2xl border-2 border-white/30 p-5 text-left transition-all duration-300 hover:scale-[1.02] hover:shadow-lg hover:-translate-y-1"
@@ -138,6 +137,17 @@ export default function RoleSelectionPage() {
               <span className="flex items-center gap-2 text-sm font-medium text-white">
                 <User className="w-4 h-4 flex-shrink-0" />
                 Already have an account? Sign in
+              </span>
+              <ChevronRight className="w-4 h-4 text-white/70 flex-shrink-0 transition-transform group-hover:translate-x-1" />
+            </button>
+
+            <button
+              onClick={() => navigate('/register-facility')}
+              className="group w-full flex items-center justify-between gap-3 mt-3 rounded-xl border border-white/25 bg-white/15 hover:bg-white/25 px-4 py-3 text-left transition-colors"
+            >
+              <span className="flex items-center gap-2 text-sm font-medium text-white">
+                <Building2 className="w-4 h-4 flex-shrink-0" />
+                Register your health facility
               </span>
               <ChevronRight className="w-4 h-4 text-white/70 flex-shrink-0 transition-transform group-hover:translate-x-1" />
             </button>
@@ -179,6 +189,16 @@ export default function RoleSelectionPage() {
                 </button>
               ))}
             </div>
+
+            <p className="text-center mt-6">
+              <button
+                onClick={() => navigate('/register-facility')}
+                className="inline-flex items-center gap-2 rounded-xl border border-white/25 bg-white/15 hover:bg-white/25 px-4 py-2.5 text-sm font-medium text-white transition-colors"
+              >
+                <Building2 className="w-4 h-4" />
+                Register your health facility
+              </button>
+            </p>
           </>
         )}
 
@@ -201,6 +221,14 @@ export default function RoleSelectionPage() {
             <p className="text-white/60 text-xs text-center max-w-xs">
               Health workers and staff sign in with a staff ID
             </p>
+            <button
+              type="button"
+              onClick={() => navigate('/register-facility')}
+              className="inline-flex items-center gap-2 rounded-xl border border-white/25 bg-white/15 hover:bg-white/25 px-4 py-2 text-white text-sm font-medium transition-colors"
+            >
+              <Building2 className="w-4 h-4" />
+              Register your health facility
+            </button>
           </div>
         )}
       </div>

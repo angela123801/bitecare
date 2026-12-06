@@ -3,7 +3,7 @@ import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { ROLE_LABELS } from '@/config/constants';
 import { formatDate, getErrorMessage } from '@/lib/utils';
-import type { AccountRecoveryRequest, MissingAccount, Profile, UserRole } from '@/types';
+import type { AccountRecoveryRequest, MissingAccount, Profile, UserRole, HealthcareFacility } from '@/types';
 import RecoveryReviewModal from '@/components/admin/RecoveryReviewModal';
 import {
   Search, Loader2, ShieldAlert, ShieldCheck, UserCog, Inbox, Check, X,
@@ -68,9 +68,19 @@ export default function UserManagementPage() {
   const [reviewTarget, setReviewTarget] = useState<MissingAccount | null>(null);
   const [phoneEditId, setPhoneEditId] = useState<string | null>(null);
   const [phoneValue, setPhoneValue] = useState('');
+  const [facilityFilter, setFacilityFilter] = useState<string>('all');
+  const [facilities, setFacilities] = useState<HealthcareFacility[]>([]);
 
   const isAdmin = myProfile?.role === 'admin' || myProfile?.role === 'super_admin';
   const canApprove = myProfile?.role === 'super_admin';
+  const isSuperAdmin = myProfile?.role === 'super_admin';
+
+  useEffect(() => {
+    if (!isSuperAdmin) return;
+    supabase.from('healthcare_facilities').select('id, name').order('name').then(({ data }) => {
+      setFacilities((data as HealthcareFacility[]) ?? []);
+    });
+  }, [isSuperAdmin]);
 
   const fetchUsers = useCallback(async () => {
     setLoading(true);
@@ -208,6 +218,9 @@ export default function UserManagementPage() {
     if (statusFilter === 'inactive' && u.is_active) return false;
     if (statusFilter === 'archived') return false;
     if (roleFilter !== 'all' && u.role !== roleFilter) return false;
+    if (facilityFilter !== 'all') {
+      if (facilityFilter === 'none' ? u.facility_id != null : u.facility_id !== facilityFilter) return false;
+    }
     if (search) {
       const s = search.toLowerCase();
       return u.full_name.toLowerCase().includes(s) || (u.email ?? '').toLowerCase().includes(s);
@@ -309,6 +322,18 @@ export default function UserManagementPage() {
               <option value="all">All Roles</option>
               {Object.entries(ROLE_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
             </select>
+            {isSuperAdmin && (
+              <select
+                value={facilityFilter}
+                onChange={(e) => setFacilityFilter(e.target.value)}
+                className="input-field w-auto sm:w-64"
+                aria-label="Filter by facility"
+              >
+                <option value="all">All Facilities</option>
+                <option value="none">No facility (residents)</option>
+                {facilities.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+              </select>
+            )}
           </div>
 
           {statusFilter === 'archived' ? (

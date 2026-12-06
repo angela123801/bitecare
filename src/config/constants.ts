@@ -13,7 +13,7 @@ export const DEFAULT_ZOOM = 13;
 export const ROLE_LABELS: Record<UserRole, string> = {
   user: 'Resident',
   health_worker: 'Health Worker',
-  admin: 'Admin',
+  admin: 'Facility Administrator',
   super_admin: 'Super Admin',
 };
 

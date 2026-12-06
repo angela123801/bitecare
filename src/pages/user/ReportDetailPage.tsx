@@ -83,12 +83,14 @@ export default function ReportDetailPage() {
   }, [id]);
 
   useEffect(() => {
-    if (!isStaff) return;
-    supabase.from('profiles').select('id, full_name').in('role', ['health_worker', 'admin', 'super_admin']).eq('is_active', true).order('full_name').then(({ data, error: e }) => {
+    if (!isAdmin) return;
+    // Facility Administrators assign only their own facility's Health Workers;
+    // the server's assignment function enforces the same restriction.
+    supabase.from('profiles').select('id, full_name').in('role', ['health_worker']).eq('is_active', true).order('full_name').then(({ data, error: e }) => {
       if (e) { setStatusError(getErrorMessage(e, 'Failed to load health workers.')); return; }
-      if (data) setWorkers(data);
+      setWorkers((data as Pick<Profile, 'id' | 'full_name'>[]) ?? []);
     });
-  }, [isStaff]);
+  }, [isAdmin]);
 
   const refreshReport = async () => {
     if (!id) return;
@@ -128,7 +130,13 @@ export default function ReportDetailPage() {
   const handleAssign = async () => {
     if (!id || !assignWorker || assignWorker === '') return;
     setAssigning(true); setStatusError('');
-    const { error: e } = await supabase.from('bite_reports').update({ assigned_worker_id: assignWorker }).eq('id', id);
+    // Assignment is a server-side function: only the Facility Administrator
+    // can assign, the report and worker must belong to their facility, and the
+    // previous worker is recorded as history.
+    const { error: e } = await supabase.rpc('assign_report_worker', {
+      p_report_id: id,
+      p_worker_id: assignWorker,
+    });
     if (e) { setStatusError(getErrorMessage(e, 'Failed to assign worker')); }
     else { await refreshReport(); setAssignWorker(null); }
     setAssigning(false);
@@ -378,8 +386,10 @@ export default function ReportDetailPage() {
                       </button>
                     )}
                   </div>
-                ) : null}
-                {(!report.assigned_worker || assignWorker !== null) && isStaff && !isSuperAdmin && (
+                ) : (
+                  <p className="text-sm text-gray-500">Not yet assigned to a health worker.</p>
+                )}
+                {isAdmin && (!report.assigned_worker || assignWorker !== null) && (
                   <div className="flex gap-2 mt-2">
                     <select className="input-field flex-1" value={assignWorker ?? ''} onChange={(e) => setAssignWorker(e.target.value)}>
                       <option value="">Select health worker</option>
@@ -389,6 +399,11 @@ export default function ReportDetailPage() {
                       {assigning ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserPlus className="w-4 h-4" />} Assign
                     </button>
                   </div>
+                )}
+                {isStaff && !isAdmin && (
+                  <p className="text-xs text-gray-500 mt-1">
+                    Only the Facility Administrator can assign or reassign patients.
+                  </p>
                 )}
               </div>
             </div>

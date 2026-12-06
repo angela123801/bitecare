@@ -4,8 +4,8 @@ import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { REPORT_STATUS_LABELS, REPORT_STATUS_COLORS, SEVERITY_LABELS, SEVERITY_COLORS, ANIMAL_TYPE_LABELS } from '@/config/constants';
 import { formatDate, getErrorMessage, reportReference } from '@/lib/utils';
-import type { BiteReport } from '@/types';
-import { Search, Loader2, Filter, ChevronLeft, ChevronRight, Inbox, Eye } from 'lucide-react';
+import type { BiteReport, HealthcareFacility } from '@/types';
+import { Search, Loader2, Filter, ChevronLeft, ChevronRight, Inbox, Eye, Building2 } from 'lucide-react';
 
 const PAGE_SIZE = 20;
 
@@ -23,13 +23,26 @@ export default function AllReportsPage({ detailPath = '/admin/reports', title = 
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(0);
   const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [facilityFilter, setFacilityFilter] = useState<string>('all');
+  const [facilities, setFacilities] = useState<HealthcareFacility[]>([]);
   const [search, setSearch] = useState('');
   const [searchInput, setSearchInput] = useState('');
   const [error, setError] = useState('');
 
   useEffect(() => {
     fetchReports();
-  }, [page, statusFilter, search]);
+  }, [page, statusFilter, facilityFilter, search]);
+
+  // Super Admin's centralized monitoring filter: every facility, or one
+  // facility at a time. Facility Administrators and Health Workers only ever
+  // see their own facility's rows (enforced by the database), so the filter
+  // would be meaningless for them and is hidden.
+  useEffect(() => {
+    if (!isSuperAdmin) return;
+    supabase.from('healthcare_facilities').select('id, name').order('name').then(({ data }) => {
+      setFacilities((data as HealthcareFacility[]) ?? []);
+    });
+  }, [isSuperAdmin]);
 
   // Debounce the search box so we query once the user pauses typing.
   useEffect(() => {
@@ -42,7 +55,7 @@ export default function AllReportsPage({ detailPath = '/admin/reports', title = 
     setError('');
     let query = supabase
       .from('bite_reports')
-      .select('*, reporter:profiles!bite_reports_reporter_id_fkey(full_name, email)', { count: 'exact' })
+      .select('*, reporter:profiles!bite_reports_reporter_id_fkey(full_name, email), assigned_facility:healthcare_facilities(id, name)', { count: 'exact' })
       .order('created_at', { ascending: false })
       .range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE - 1);
 
@@ -54,6 +67,7 @@ export default function AllReportsPage({ detailPath = '/admin/reports', title = 
       query = query.eq('is_archived', false);
     }
     if (search) query = query.ilike('patient_name', `%${search}%`);
+    if (facilityFilter !== 'all') query = query.eq('assigned_facility_id', facilityFilter);
 
     const { data, count, error: err } = await query;
     if (err) { setError(getErrorMessage(err, 'Unable to load reports.')); setReports([]); setTotal(0); }
@@ -110,6 +124,20 @@ export default function AllReportsPage({ detailPath = '/admin/reports', title = 
             <option value="archived">Archived</option>
           </select>
         </div>
+        {isSuperAdmin && (
+          <div className="relative sm:w-64">
+            <Building2 className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+            <select
+              value={facilityFilter}
+              onChange={(e) => { setFacilityFilter(e.target.value); setPage(0); }}
+              className="input-field pl-9 pr-8 appearance-none"
+              aria-label="Filter by facility"
+            >
+              <option value="all">All Facilities</option>
+              {facilities.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+            </select>
+          </div>
+        )}
       </div>
 
       {error && (
@@ -172,6 +200,11 @@ export default function AllReportsPage({ detailPath = '/admin/reports', title = 
                     </td>
                     <td className="px-4 py-3 text-gray-500">
                       {(r as unknown as { reporter: { full_name: string } | null }).reporter?.full_name ?? 'Unknown'}
+                      {isSuperAdmin && (r as unknown as { assigned_facility: { name: string } | null }).assigned_facility && (
+                        <span className="block text-xs text-gray-400">
+                          {(r as unknown as { assigned_facility: { name: string } | null }).assigned_facility?.name}
+                        </span>
+                      )}
                     </td>
                   </tr>
                 ))}

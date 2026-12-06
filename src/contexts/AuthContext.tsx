@@ -3,6 +3,8 @@ import { supabase } from '@/lib/supabase';
 import type { Profile, UserRole } from '@/types';
 import type { User, Session } from '@supabase/supabase-js';
 
+export type FacilityApproval = 'pending' | 'approved' | 'rejected' | null;
+
 interface AuthState {
   user: User | null;
   profile: Profile | null;
@@ -19,6 +21,8 @@ interface AuthState {
   updateProfile: (updates: Partial<Profile>) => Promise<void>;
   isRole: (role: UserRole) => boolean;
   isRoleAtLeast: (minRole: UserRole) => boolean;
+  /** Approval state of the signed-in staff member's facility, null when unknown or not facility-linked. */
+  facilityApprovalStatus: FacilityApproval;
 }
 
 const AuthContext = createContext<AuthState | null>(null);
@@ -36,8 +40,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
   const [profileLoading, setProfileLoading] = useState(false);
+  const [facilityApprovalStatus, setFacilityApprovalStatus] = useState<FacilityApproval>(null);
 
-  const fetchProfile = useCallback(async (userId: string) => {
+  // Facility-linked staff (Facility Administrators and their Health Workers)
+  // are gated on their facility's approval state, so it is read alongside the
+  // profile rather than fetched per page.
+  const applyProfile = useCallback(async (p: Profile | null) => {
+    setProfile(p);
+    if (!p?.facility_id) {
+      setFacilityApprovalStatus(null);
+      return;
+    }
+    const { data } = await supabase
+      .from('healthcare_facilities')
+      .select('approval_status')
+      .eq('id', p.facility_id)
+      .maybeSingle();
+    setFacilityApprovalStatus((data?.approval_status as FacilityApproval | undefined) ?? null);
+  }, []);
+
+  const fetchProfile = useCallback(async (userId: string): Promise<Profile | null> => {
     const { data, error } = await supabase
       .from('profiles')
       .select('*')
@@ -57,18 +79,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setProfileLoading(true);
     try {
       const p = await fetchProfile(userId);
-      setProfile(p);
+      await applyProfile(p);
       return p;
     } finally {
       setProfileLoading(false);
     }
-  }, [fetchProfile]);
+  }, [fetchProfile, applyProfile]);
 
   const refreshProfile = useCallback(async () => {
     if (!user) return;
     const p = await fetchProfile(user.id);
-    if (p) setProfile(p);
-  }, [user, fetchProfile]);
+    if (p) await applyProfile(p);
+  }, [user, fetchProfile, applyProfile]);
 
   useEffect(() => {
     let mounted = true;
@@ -104,6 +126,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         loadProfile(s.user.id);
       } else {
         setProfile(null);
+        setFacilityApprovalStatus(null);
       }
     });
 
@@ -203,6 +226,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         updateProfile,
         isRole,
         isRoleAtLeast,
+        facilityApprovalStatus,
       }}
     >
       {children}

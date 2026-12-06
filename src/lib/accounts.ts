@@ -8,16 +8,19 @@ export interface RoleOption {
 }
 
 export const ROLE_OPTIONS: RoleOption[] = [
-  { value: 'super_admin', label: 'Super Admin', description: 'Full system control and account management' },
-  { value: 'admin', label: 'Admin', description: 'Manage users, reports, facilities and schedules' },
+  { value: 'admin', label: 'Facility Administrator', description: 'Manage their facility, health workers, reports and schedules' },
   { value: 'health_worker', label: 'Health Worker', description: 'Patient care, vaccinations and appointments' },
   { value: 'user', label: 'Resident', description: 'Report bites and view their own records' },
 ];
 
-/** Roles the signed-in creator is allowed to assign. Mirrors server-side rules. */
+/**
+ * Roles the signed-in creator is allowed to assign. Mirrors server-side rules:
+ * the Super Admin creates no accounts (facilities and residents register
+ * themselves), a Facility Administrator creates only Health Workers, and a
+ * Health Worker creates only Residents.
+ */
 export function rolesForCreator(role: UserRole | undefined): UserRole[] {
-  if (role === 'super_admin') return ['super_admin', 'admin', 'health_worker', 'user'];
-  if (role === 'admin') return ['health_worker', 'user'];
+  if (role === 'admin') return ['health_worker'];
   if (role === 'health_worker') return ['user'];
   return [];
 }

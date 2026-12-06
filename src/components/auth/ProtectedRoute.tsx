@@ -2,7 +2,7 @@ import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import type { UserRole } from '@/types';
 import { useIsMobile } from '@/lib/useIsMobile';
-import { Loader2 } from 'lucide-react';
+import { Loader2, Building2, Clock } from 'lucide-react';
 
 interface ProtectedRouteProps {
   children: React.ReactNode;
@@ -14,7 +14,7 @@ interface ProtectedRouteProps {
 }
 
 export function ProtectedRoute({ children, minRole, denyRole }: ProtectedRouteProps) {
-  const { user, profile, loading, profileLoading, isRoleAtLeast } = useAuth();
+  const { user, profile, loading, profileLoading, isRoleAtLeast, facilityApprovalStatus } = useAuth();
   const location = useLocation();
   const isMobile = useIsMobile();
 
@@ -62,8 +62,39 @@ export function ProtectedRoute({ children, minRole, denyRole }: ProtectedRoutePr
     );
   }
 
+  // A Facility Administrator of a facility that has not been approved yet gets
+  // a holding screen instead of operational features. The Super Admin must
+  // approve the facility registration first.
+
   if (minRole && !isRoleAtLeast(minRole)) {
     return <Navigate to="/dashboard" replace />;
+  }
+
+  // The Super Admin monitors every facility, approved or not. A Facility
+  // Administrator of an unapproved facility sees only this screen, and their
+  // staff and residents are cut off as well because the database filters rows
+  // by approved facilities.
+  const isPendingFacilityAdmin =
+    profile.role === 'admin' &&
+    profile.facility_id != null &&
+    facilityApprovalStatus != null &&
+    facilityApprovalStatus !== 'approved';
+  if (isPendingFacilityAdmin) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+        <div className="bg-white p-8 rounded-xl shadow-sm border max-w-md text-center">
+          <div className="w-12 h-12 rounded-full bg-warning-50 flex items-center justify-center mx-auto mb-4">
+            <Building2 className="w-6 h-6 text-warning-600" />
+          </div>
+          <h2 className="text-lg font-semibold text-gray-900 mb-2">Awaiting facility approval</h2>
+          <p className="text-gray-600 text-sm">
+            Your facility's registration has not been approved yet. You can review your profile and
+            sign out, but case management, staff accounts and reports unlock once the Super Admin
+            approves the facility.
+          </p>
+        </div>
+      </div>
+    );
   }
 
   if (denyRole && profile.role === denyRole) {

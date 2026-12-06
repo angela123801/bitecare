@@ -1,5 +1,5 @@
 import { Navigate, useNavigate } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Stethoscope, User, IdCard } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Stethoscope, User, IdCard, Building2 } from 'lucide-react';
 import InstallAppButton from '@/components/auth/InstallAppButton';
 import { useIsMobile } from '@/lib/useIsMobile';
 
@@ -83,7 +83,7 @@ export default function MobileRoleSelectionPage() {
           </button>
         </div>
 
-        <div className="mt-6 text-center">
+        <div className="mt-6 text-center space-y-2">
           <button
             type="button"
             onClick={() => navigate('/login?role=health_worker')}
@@ -91,6 +91,14 @@ export default function MobileRoleSelectionPage() {
           >
             <IdCard className="w-4 h-4" />
             Use Staff Login
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate('/register-facility')}
+            className="flex w-full items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-white/15 hover:bg-white/25 backdrop-blur-sm text-white text-sm font-medium border border-white/25 transition-colors"
+          >
+            <Building2 className="w-4 h-4" />
+            Register your health facility
           </button>
         </div>
 

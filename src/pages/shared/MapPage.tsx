@@ -3,6 +3,7 @@ import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from 'react-
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { supabase } from '@/lib/supabase';
+import { useAuth } from '@/contexts/AuthContext';
 import {
   BACOLOD_CENTER, DEFAULT_ZOOM, FACILITY_TYPE_LABELS,
   ANIMAL_TYPE_LABELS, REPORT_STATUS_LABELS, SEVERITY_LABELS,
@@ -114,6 +115,7 @@ interface BarangayOption {
 }
 
 export default function MapPage() {
+  const { profile } = useAuth();
   const [barangays, setBarangays] = useState<BarangayOption[]>([]);
   const [showFacilities, setShowFacilities] = useState(true);
   const [showMarkers, setShowMarkers] = useState(true);
@@ -154,6 +156,15 @@ export default function MapPage() {
   const { facilities, loading: facilitiesLoading, error: facilitiesError } = useMapFacilities();
 
   const activeFilters = useMemo(() => Object.values(filters).filter(Boolean).length, [filters]);
+
+  // Staff with a wider case view (Super Admin, Facility Administrator) get the
+  // facility picker; residents and unlinked workers have nothing to choose, so
+  // the picker stays hidden for them.
+  const isStaffViewer = profile?.role === 'super_admin' || profile?.role === 'admin';
+  const facilityFilterOptions = useMemo(() => {
+    if (!isStaffViewer) return [];
+    return facilities.map((f) => ({ id: f.id, name: f.name }));
+  }, [isStaffViewer, facilities]);
 
   const fetchReference = useCallback(async () => {
     const { data, error } = await supabase.from('barangays').select('id, name').order('name');
@@ -533,6 +544,7 @@ export default function MapPage() {
               filters={filters}
               onFiltersChange={setFilters}
               barangays={barangays}
+              facilities={facilityFilterOptions}
               resultCount={visibleReports.length}
               loading={reportsLoading}
               showMarkers={showMarkers}

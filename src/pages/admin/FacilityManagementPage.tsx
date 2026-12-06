@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
+import { useAuth } from '@/contexts/AuthContext';
 import {
   FACILITY_TYPE_LABELS,
   FACILITY_VERIFICATION_LABELS,
@@ -10,7 +11,7 @@ import LocationPicker, { type LatLngValue } from '@/components/map/LocationPicke
 import type { HealthcareFacility, Barangay, FacilityVerificationStatus } from '@/types';
 import {
   Plus, Loader2, MapPin, Phone, Clock, X, Pencil, Inbox,
-  ShieldCheck, ShieldAlert, Info, EyeOff, Eye,
+  ShieldCheck, ShieldAlert, Info, EyeOff, Eye, Building2,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -71,6 +72,7 @@ function VerificationBadge({ status }: { status: FacilityVerificationStatus }) {
 }
 
 export default function FacilityManagementPage() {
+  const { isRole } = useAuth();
   const [facilities, setFacilities] = useState<HealthcareFacility[]>([]);
   const [barangays, setBarangays] = useState<Barangay[]>([]);
   const [loading, setLoading] = useState(true);
@@ -199,12 +201,32 @@ export default function FacilityManagementPage() {
     setBusyId(null);
   }
 
+  async function reviewRegistration(f: HealthcareFacility, decision: 'approved' | 'rejected') {
+    setBusyId(f.id);
+    setError('');
+    const note = decision === 'rejected' ? (window.prompt('Reason for rejection (shared with the facility):') ?? '') : '';
+    if (decision === 'rejected' && note.trim() === '') {
+      setBusyId(null);
+      return;
+    }
+    const { error: err } = await supabase.rpc('review_facility_registration', {
+      p_facility_id: f.id,
+      p_decision: decision,
+      p_note: note.trim(),
+    });
+    if (err) setError(getErrorMessage(err, 'Unable to record this decision.'));
+    else await loadFacilities();
+    setBusyId(null);
+  }
+
   const set = (field: keyof FacilityForm) =>
     (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
       setForm(f => ({ ...f, [field]: e.target.value }));
 
   const activeCount = facilities.filter(f => f.is_active).length;
   const reviewCount = facilities.filter(f => f.verification_status === 'needs_review').length;
+  const isSuperAdmin = isRole('super_admin');
+  const pending = facilities.filter(f => f.approval_status === 'pending');
 
   return (
     <div className="space-y-6">
@@ -220,6 +242,45 @@ export default function FacilityManagementPage() {
           <Plus className="w-4 h-4" /> Add Facility
         </button>
       </div>
+
+      {isSuperAdmin && pending.length > 0 && (
+        <div className="card p-5 border-warning-300 bg-warning-50">
+          <h2 className="flex items-center gap-2 text-sm font-semibold text-warning-800 uppercase tracking-wide mb-2">
+            <Building2 className="w-4 h-4" /> Facility registrations awaiting approval ({pending.length})
+          </h2>
+          <p className="text-sm text-warning-800 mb-3">
+            These facilities registered through the public form. Until approved, their administrator
+            cannot access operational features.
+          </p>
+          <div className="space-y-2">
+            {pending.map((f) => (
+              <div key={f.id} className="flex flex-wrap items-center justify-between gap-2 bg-white rounded-lg border border-warning-200 p-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-gray-900">{f.name}</p>
+                  <p className="text-xs text-gray-500">{FACILITY_TYPE_LABELS[f.type] ?? f.type} · {f.address || 'No address on file'}</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => reviewRegistration(f, 'approved')}
+                    disabled={busyId === f.id}
+                    className="btn-primary text-sm px-3 py-1.5 flex items-center gap-1.5"
+                  >
+                    {busyId === f.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheck className="w-3.5 h-3.5" />}
+                    Approve
+                  </button>
+                  <button
+                    onClick={() => reviewRegistration(f, 'rejected')}
+                    disabled={busyId === f.id}
+                    className="btn-secondary text-sm px-3 py-1.5"
+                  >
+                    Reject
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {error && !showForm && (
         <div className="p-3 rounded-lg bg-danger-50 border border-danger-200 text-danger-700 text-sm">{error}</div>
@@ -357,12 +418,27 @@ export default function FacilityManagementPage() {
                     <span className="text-xs font-medium text-primary-600 bg-primary-50 px-2 py-0.5 rounded-full">
                       {FACILITY_TYPE_LABELS[f.type] ?? f.type}
                     </span>
+                    {f.approval_status === 'pending' && (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-warning-50 text-warning-800 border border-warning-200">
+                        <Clock className="w-3 h-3" /> Awaiting approval
+                      </span>
+                    )}
+                    {f.approval_status === 'rejected' && (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-danger-50 text-danger-700 border border-danger-200">
+                        <ShieldAlert className="w-3 h-3" /> Rejected
+                      </span>
+                    )}
                     {f.is_abtc && (
                       <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-danger-50 text-danger-700 border border-danger-200">
                         <ShieldCheck className="w-3 h-3" /> ABTC
                       </span>
                     )}
                     <VerificationBadge status={f.verification_status ?? 'unverified'} />
+                    {(f as { approval_status?: string }).approval_status === 'pending' && (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-warning-50 text-warning-800 border border-warning-200">
+                        <Building2 className="w-3 h-3" /> Awaiting approval
+                      </span>
+                    )}
                     {!f.is_active && (
                       <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-gray-100 text-gray-600 border border-gray-200">
                         <EyeOff className="w-3 h-3" /> Inactive

@@ -112,13 +112,30 @@ Deno.serve(async (req: Request) => {
       const newUserId = created.user.id;
 
       // The signup trigger created a 'user' profile; apply the authorised role
-      // and profile fields directly (service role bypasses RLS).
+      // and profile fields directly (service role bypasses RLS). Staff accounts
+      // always inherit the CREATOR's facility server-side — never a value from
+      // the request body — so an account can only belong to the caller's own
+      // facility.
+      let creatorFacilityId: string | null = null;
+      if (callerRole === 'admin' || callerRole === 'health_worker') {
+        const { data: creatorRow } = await callerClient
+          .from('profiles')
+          .select('facility_id')
+          .eq('id', user.id)
+          .maybeSingle();
+        creatorFacilityId = (creatorRow?.facility_id as string | null) ?? null;
+        if (callerRole === 'admin' && !creatorFacilityId) {
+          return json({ error: 'Your account is not linked to a facility. Contact the Super Admin.' }, 403);
+        }
+      }
+
       const { error: updateErr } = await adminClient
         .from('profiles')
         .update({
           role,
           full_name: fullName,
           phone,
+          ...(creatorFacilityId ? { facility_id: creatorFacilityId } : {}),
           verification_status: verificationRequired ? 'pending_verification' : 'verified',
         })
         .eq('id', newUserId);

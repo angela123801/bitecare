@@ -16,6 +16,7 @@ export interface MapFilters {
   animalType: '' | 'dog' | 'cat' | 'rat' | 'other';
   animalTypeOther: string;
   status: '' | ReportStatus;
+  facilityId: string;
 }
 
 export const EMPTY_FILTERS: MapFilters = {
@@ -26,6 +27,7 @@ export const EMPTY_FILTERS: MapFilters = {
   animalType: '',
   animalTypeOther: '',
   status: '',
+  facilityId: '',
 };
 
 export interface MapReport {
@@ -77,6 +79,7 @@ export function useMapReports(filters: MapFilters) {
       }
     }
     if (filters.status) query = query.eq('status', filters.status);
+    if (filters.facilityId) query = query.eq('assigned_facility_id', filters.facilityId);
 
     const { data, error: err } = await query;
     if (err) throw err;
@@ -89,6 +92,7 @@ export function useMapReports(filters: MapFilters) {
     filters.animalType,
     filters.animalTypeOther,
     filters.status,
+    filters.facilityId,
   ]);
 
   // Initial load and every filter change.
