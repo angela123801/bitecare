@@ -19,25 +19,27 @@
 - GIS map is a first-class polished component: markers, filtering (incl. per-facility filter), report visualization; public map exposes no patient PII.
 - Responsive for desktop and mobile browsers.
 - Pending facilities see a holding/approval-gate screen instead of operational features.
-- Facility Admin Patient Management screen (implemented): centralized case table (name, reference number, report date, status, severity, current worker) with All/Unassigned/Assigned tabs + name search; assign/reassign dialog listing only active same-facility workers with live patient counts; roster strip at top (inactive workers shown crossed out, unselectable); assignment-history viewer (last 100 changes: previous worker, new worker, admin, date, note).
+- Facility Admin Patient Management screen: centralized case table (name, reference number, report date, status, severity, current worker) with All/Unassigned/Assigned tabs + name search; assign/reassign dialog listing only active same-facility workers with live patient counts; roster strip at top (inactive workers crossed out, unselectable); assignment-history viewer (last 100 changes: previous worker, new worker, admin, date, note); unadmitted cases shown marked "New intake"; pagination footer present.
 
 ## Decisions, constraints & rationale
 
 - **Role model:** Super Admin (City Health Office), Facility Administrator (accounts only originate from facility registration, one per facility), Health Worker (facility-linked), Resident/User (public self-registration). Existing accounts preserved; Admin accounts migrated to Facility Administrator.
 - **Facility lifecycle:** public self-registration with SMS-verified admin account, pending until Super Admin approves/rejects (rejection requires reason). Unapproved facilities blocked at UI and DB level; public map shows only approved facilities.
 - **Super Admin is strictly READ-ONLY on patient records** — no editing, no account creation (DB-enforced); centralized monitoring dashboard with facility filtering.
-- **Patient assignment (implemented, server/DB-enforced):** only Facility Administrators of approved facilities can assign/reassign; Health Workers cannot. Server function writes assignment-history trail (previous/current worker, admin, date, note). Duplicate assignment (same worker) rejected. First assignment to a facility-less report auto-admits it to that facility; cases already owned by another facility cannot be taken over.
+- **Patient assignment (server/DB-enforced):** only Facility Administrators of approved facilities can assign/reassign; Health Workers cannot. Server function writes assignment-history trail (previous/current worker, admin, date, note). Duplicate assignment (same worker) rejected. First assignment to a facility-less report auto-admits it to that facility; cases already owned by another facility cannot be taken over.
+- **Intake visibility (fixed):** DB read policy previously showed admins only facility-linked reports, leaving all unadmitted reports invisible; now also surfaces facility-less intake cases to admins of approved centers. Admission still happens only via first assignment (facility linkage not client-settable).
 - **Health Workers** see only currently assigned cases (reassignment removes case from previous worker's list); manage appointments, vaccination schedules, notifications, treatment progress.
-- **Notifications:** workers notified on assign/reassign; patient notification on worker assignment when appropriate. Treatment records, vaccination schedules, appointments preserved across reassignment. Assignment/admission events written to audit log.
-- **Security hardening (DB-enforced, verified against live policies):** closed TRUNCATE grants, forged audit-log writes, client-writable assignment history, client edits to system-owned fields (`reporter_id`, `assigned_worker_id`); scoped public facility visibility; locked two RPC helpers from signed-out callers. Facility linkage on new reports can no longer be set client-side (admission flow handles it).
+- **Notifications:** workers notified on assign/reassign; resident/reporter also notified on worker assignment (added to server assignment function). Treatment records, vaccination schedules, appointments preserved across reassignment. Assignment/admission events written to audit log.
+- **Patient Management bug fixes (this turn):** undefined `totalPages` in pagination footer (page crash whenever rows rendered) fixed; intake-visibility policy fixed at DB level. No mock data, no record deletions, no unrelated modules touched.
+- **Security hardening (DB-enforced, verified against live policies):** closed TRUNCATE grants, forged audit-log writes, client-writable assignment history, client edits to system-owned fields (`reporter_id`, `assigned_worker_id`); scoped public facility visibility; locked two RPC helpers from signed-out callers.
 - Auth: OTP via SMS (Semaphore) only for registration verification, first login, password change/reset; otherwise credential logins. Password reset via one-time server-side recovery token.
 - Standing preference: minimal targeted changes, no rebuilds, backward compatible, no mock data replacing working features.
 - Domain `bitecare.com` registered but serving an unrelated site; `bitecare.pages.dev` not resolving — no live deployment yet. Assistant has no Cloudflare access; deployment is user-driven.
-- Known test accounts: Nica and Zareth at Dr. Care Villamonte (facility terminology in UI includes "ABC Center" naming), set up for assignment-flow testing.
+- Known test accounts: Nica and Zareth at Dr. Care Villamonte (facility terminology in UI includes "ABC Center" naming); 18 real patient reports exist, all previously unlinked to facilities.
 
 ## Open questions & assumptions
 
-- Live end-to-end assign → notify → worker-sees-case run not yet clicked through; needs testing with Nica/Zareth accounts.
+- Live end-to-end assign → notify → worker-sees-case run not yet clicked through; needs testing with Nica/Zareth accounts (18 cases should now list for Nica).
 - 12-scenario end-to-end walkthrough (facility registration → approval → worker creation → assignment → access restrictions) needs real sign-ins on user's side.
 - SMS gateway phone issue (jobs accepted, sends not completing) still unresolved; first-login OTP e2e test unverified.
 - GIS data source / map provider details not confirmed.
