@@ -50,10 +50,11 @@ function toMapFacility(row: HealthcareFacility): MapFacility | null {
 }
 
 /**
- * Loads the active healthcare facility directory and keeps it in step with the
- * database: any insert, edit or deactivation made by an administrator appears on
- * the map without a rebuild or reload. RLS decides which rows are readable, so a
- * resident only ever receives active, public facilities.
+ * Loads the approved Animal Bite Center directory and keeps it in step with
+ * the database: any approval, edit or deactivation appears on the map without
+ * a rebuild or reload. The view filters to approved, active ABC Centers at the
+ * database level, and RLS still decides which of those rows each viewer gets,
+ * so no role — staff included — can see or navigate to anything else.
  */
 export function useMapFacilities() {
   const [facilities, setFacilities] = useState<MapFacility[]>([]);
@@ -63,9 +64,8 @@ export function useMapFacilities() {
 
   const fetchFacilities = useCallback(async (): Promise<MapFacility[]> => {
     const { data, error: err } = await supabase
-      .from('healthcare_facilities')
+      .from('approved_abc_facilities')
       .select(FACILITY_COLUMNS)
-      .eq('is_active', true)
       .order('name');
     if (err) throw err;
     return ((data as unknown as HealthcareFacility[]) ?? [])
@@ -137,6 +137,6 @@ export function facilityMatchesQuery(
     facility.barangayName.toLowerCase().includes(q) ||
     facility.address.toLowerCase().includes(q) ||
     typeLabel.toLowerCase().includes(q) ||
-    (facility.isAbtc && 'animal bite treatment abtc'.includes(q))
+    'animal bite treatment abtc'.includes(q)
   );
 }

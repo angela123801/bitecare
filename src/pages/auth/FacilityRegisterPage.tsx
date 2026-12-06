@@ -2,7 +2,6 @@ import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { supabase } from '@/lib/supabase';
 import type { Barangay } from '@/types';
-import { FACILITY_TYPE_LABELS } from '@/config/constants';
 import { getErrorMessage, normalizePhMobile, isValidPhMobile } from '@/lib/utils';
 import { useIsMobile } from '@/lib/useIsMobile';
 import {
@@ -237,11 +236,12 @@ export default function FacilityRegisterPage() {
                   <div>
                     <label htmlFor="facilityType" className="block text-sm font-medium text-gray-700 mb-1">Facility type</label>
                     <div className="relative">
-                      <select id="facilityType" value={form.facilityType} onChange={set('facilityType')} className="input-field appearance-none pl-9 pr-10">
-                        {Object.entries(FACILITY_TYPE_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                      </select>
-                      <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                      <div className="input-field pl-9 flex items-center text-gray-700">Animal Bite Center (ABC)</div>
+                      <Building2 className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
                     </div>
+                    <p className="text-xs text-gray-400 mt-1">
+                      BiteCare registers Animal Bite Centers only. Other facility types cannot be enrolled.
+                    </p>
                   </div>
                   <div>
                     <label htmlFor="barangayId" className="block text-sm font-medium text-gray-700 mb-1">Barangay</label>

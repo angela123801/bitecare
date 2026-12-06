@@ -77,7 +77,7 @@ export default function UserManagementPage() {
 
   useEffect(() => {
     if (!isSuperAdmin) return;
-    supabase.from('healthcare_facilities').select('id, name').order('name').then(({ data }) => {
+    supabase.from('approved_abc_facilities').select('id, name').order('name').then(({ data }) => {
       setFacilities((data as HealthcareFacility[]) ?? []);
     });
   }, [isSuperAdmin]);

@@ -9,8 +9,8 @@ interface MapLegendProps {
   onToggle: () => void;
 }
 
-/** The three facility categories the directory covers, in display order. */
-const FACILITY_LEGEND_TYPES = ['animal_bite_center', 'health_center', 'hospital'];
+/** Only ABC Centers appear in the system, so the legend lists that one category. */
+const FACILITY_LEGEND_TYPES = ['animal_bite_center'];
 
 export default function MapLegend({ collapsed, onToggle }: MapLegendProps) {
   return (

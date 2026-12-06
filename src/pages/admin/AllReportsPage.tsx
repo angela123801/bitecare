@@ -39,7 +39,7 @@ export default function AllReportsPage({ detailPath = '/admin/reports', title = 
   // would be meaningless for them and is hidden.
   useEffect(() => {
     if (!isSuperAdmin) return;
-    supabase.from('healthcare_facilities').select('id, name').order('name').then(({ data }) => {
+    supabase.from('approved_abc_facilities').select('id, name').order('name').then(({ data }) => {
       setFacilities((data as HealthcareFacility[]) ?? []);
     });
   }, [isSuperAdmin]);

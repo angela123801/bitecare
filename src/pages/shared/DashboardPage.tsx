@@ -175,7 +175,7 @@ export default function DashboardPage() {
 
           if (role === 'super_admin') {
             const [facilityRes, auditRes] = await Promise.all([
-              supabase.from('healthcare_facilities').select('*', { count: 'exact', head: true }),
+              supabase.from('approved_abc_facilities').select('*', { count: 'exact', head: true }),
               supabase.from('audit_logs').select('*', { count: 'exact', head: true }).gte('created_at', new Date(Date.now() - 7 * 86400000).toISOString()),
             ]);
             s.totalFacilities = facilityRes.count ?? 0;

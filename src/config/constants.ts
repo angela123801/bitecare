@@ -114,12 +114,12 @@ export const FACILITY_VERIFICATION_LABELS: Record<FacilityVerificationStatus, st
   unverified: 'Unverified',
 };
 
-/** Category filter options for the facility directory, in display order. */
+/** Category filter options for the facility directory, in display order.
+ *  Only approved ABC Centers are offered anywhere in the system, so the
+ *  non-ABC categories are intentionally absent. */
 export const FACILITY_CATEGORY_FILTERS: { value: string; label: string }[] = [
-  { value: '', label: 'All facilities' },
+  { value: '', label: 'All ABC Centers' },
   { value: 'animal_bite_center', label: 'Animal Bite Centers' },
-  { value: 'health_center', label: 'Health Centers' },
-  { value: 'hospital', label: 'Hospitals' },
 ];
 
 export const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5MB

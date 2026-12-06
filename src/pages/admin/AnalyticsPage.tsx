@@ -28,7 +28,7 @@ export default function AnalyticsPage() {
     const [reports, users, facilities, vaccinations] = await Promise.all([
       supabase.from('bite_reports').select('status, severity, animal_type, incident_barangay_id, created_at'),
       supabase.from('profiles').select('id', { count: 'exact', head: true }),
-      supabase.from('healthcare_facilities').select('id', { count: 'exact', head: true }),
+      supabase.from('approved_abc_facilities').select('id', { count: 'exact', head: true }),
       supabase.from('vaccination_records').select('status'),
     ]);
 
