@@ -117,12 +117,7 @@ export default function PatientAssignmentsPage() {
   useEffect(() => { fetchWorkers(); }, [fetchWorkers]);
 
   const activeWorkers = useMemo(() => workers.filter((w) => w.is_active), [workers]);
-  const stats = useMemo(() => {
-    const assigned = assignmentTab === 'assigned' ? total
-      : assignmentTab === 'unassigned' ? 0
-        : reports.filter((r) => r.assigned_worker_id).length;
-    return { unassigned: assignmentTab === 'unassigned' ? total : 0, assigned };
-  }, [assignmentTab, total, reports]);
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   const openAssign = (report: BiteReport, kind: AssignKind) => {
     setAssignTarget(report);
@@ -193,7 +188,7 @@ export default function PatientAssignmentsPage() {
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Patient Management</h1>
           <p className="text-sm text-gray-500 mt-1">
-            Assign and reassign Health Workers to patient cases at your center.
+            Assign and reassign Health Workers to patient cases at your center. New intake cases become part of your center when first assigned.
           </p>
         </div>
         <div className="flex gap-2">
@@ -318,9 +313,16 @@ export default function PatientAssignmentsPage() {
                       </td>
                       <td className="px-4 py-3 text-gray-600">{formatDate(r.bite_date)}</td>
                       <td className="px-4 py-3">
-                        <span className={cn('inline-flex px-2 py-0.5 rounded-full text-xs font-medium', REPORT_STATUS_COLORS[r.status])}>
-                          {REPORT_STATUS_LABELS[r.status]}
-                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span className={cn('inline-flex px-2 py-0.5 rounded-full text-xs font-medium', REPORT_STATUS_COLORS[r.status])}>
+                            {REPORT_STATUS_LABELS[r.status]}
+                          </span>
+                          {r.assigned_facility_id == null && (
+                            <span className="inline-flex px-2 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-600 border border-gray-200">
+                              New intake
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="px-4 py-3">
                         {assigned ? (
@@ -351,12 +353,12 @@ export default function PatientAssignmentsPage() {
 
           {totalPages > 1 && (
             <div className="flex items-center justify-between px-4 py-3 border-t border-gray-100">
-              <p className="text-sm text-gray-500">Page {page + 1} of {Math.ceil(total / PAGE_SIZE)}</p>
+              <p className="text-sm text-gray-500">Page {page + 1} of {totalPages}</p>
               <div className="flex gap-2">
                 <button onClick={() => setPage(Math.max(0, page - 1))} disabled={page === 0} className="btn-secondary py-1.5 px-3 flex items-center gap-1">
                   <ChevronLeft className="w-4 h-4" /> Prev
                 </button>
-                <button onClick={() => setPage(Math.min(Math.ceil(total / PAGE_SIZE) - 1, page + 1))} disabled={page >= Math.ceil(total / PAGE_SIZE) - 1} className="btn-secondary py-1.5 px-3 flex items-center gap-1">
+                <button onClick={() => setPage(Math.min(totalPages - 1, page + 1))} disabled={page >= totalPages - 1} className="btn-secondary py-1.5 px-3 flex items-center gap-1">
                   Next <ChevronRight className="w-4 h-4" />
                 </button>
               </div>
