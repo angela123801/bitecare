@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { ROLE_LABELS } from '@/config/constants';
 import { ROLE_MISMATCH_MESSAGE } from '@/lib/navigation';
-import { Eye, EyeOff, Loader2, AlertCircle, ShieldCheck, Phone, IdCard, ArrowLeft, UserPlus, ArrowRight } from 'lucide-react';
+import { Eye, EyeOff, Loader2, AlertCircle, ShieldCheck, Phone, IdCard, ArrowLeft, UserPlus, ArrowRight, Building2 } from 'lucide-react';
 import type { UserRole } from '@/types';
 import InstallAppButton from '@/components/auth/InstallAppButton';
 import OtpPanel from '@/components/auth/OtpPanel';
