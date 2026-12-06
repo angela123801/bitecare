@@ -19,19 +19,24 @@
 - GIS map is a first-class polished component: markers, filtering (incl. per-facility filter), report visualization; public map exposes no patient PII.
 - Responsive for desktop and mobile browsers.
 - Pending facilities see a holding/approval-gate screen instead of operational features.
+- Facility-less administrators see a "Register your facility" dashboard card instead of operational features.
 - Facility Admin Patient Management screen: centralized case table (name, reference number, report date, status, severity, current worker) with All/Unassigned/Assigned tabs + name search; assign/reassign dialog listing only active same-facility workers with live patient counts; roster strip at top (inactive workers crossed out, unselectable); assignment-history viewer (last 100 changes: previous worker, new worker, admin, date, note); unadmitted cases shown marked "New intake"; pagination footer present.
 
 ## Decisions, constraints & rationale
 
-- **Role model:** Super Admin (City Health Office), Facility Administrator (accounts only originate from facility registration, one per facility), Health Worker (facility-linked), Resident/User (public self-registration). Existing accounts preserved; Admin accounts migrated to Facility Administrator.
-- **Facility lifecycle:** public self-registration with SMS-verified admin account, pending until Super Admin approves/rejects (rejection requires reason). Unapproved facilities blocked at UI and DB level; public map shows only approved facilities.
+- **Role model:** Super Admin (City Health Office), Facility Administrator (one per facility), Health Worker (facility-linked), Resident/User (public self-registration). Existing accounts preserved; Admin accounts migrated to Facility Administrator.
+- **Admin account flow (reworked this turn):** combined "account + facility" registration split into two steps. Admin account creation now happens from the admin login page ("Create Facility Administrator Account" link: name, mobile, email, password → SMS verification → redirect to admin login). Facility registration is a separate dashboard step after first sign-in (dashboard card for facility-less admins), filed for City Health Office approval as before. Role-picker screens point "Register your health facility" visitors to the account registration.
+  - Two new server functions: one to claim the Facility Administrator role at signup, one to register the facility post-login (the old single function required facility creation in the same call).
+  - Server functions only grant the Facility Administrator role; refuse accounts that already have a role (resident/worker accounts can't be converted); duplicate emails and mobile numbers rejected.
+  - The staff-ID trigger auto-assigns a Staff ID when a profile's role becomes staff — self-registered admins get sign-in IDs with no schema change.
+  - "Create Account" removed from Facility Administrator navigation only; Health Worker and Super Admin account-creation paths untouched.
+- **Facility lifecycle:** self-registration with SMS-verified admin account, pending until Super Admin approves/rejects (rejection requires reason). Unapproved facilities blocked at UI and DB level; public map shows only approved facilities.
 - **Super Admin is strictly READ-ONLY on patient records** — no editing, no account creation (DB-enforced); centralized monitoring dashboard with facility filtering.
-- **Patient assignment (server/DB-enforced):** only Facility Administrators of approved facilities can assign/reassign; Health Workers cannot. Server function writes assignment-history trail (previous/current worker, admin, date, note). Duplicate assignment (same worker) rejected. First assignment to a facility-less report auto-admits it to that facility; cases already owned by another facility cannot be taken over.
-- **Intake visibility (fixed):** DB read policy previously showed admins only facility-linked reports, leaving all unadmitted reports invisible; now also surfaces facility-less intake cases to admins of approved centers. Admission still happens only via first assignment (facility linkage not client-settable).
-- **Health Workers** see only currently assigned cases (reassignment removes case from previous worker's list); manage appointments, vaccination schedules, notifications, treatment progress.
-- **Notifications:** workers notified on assign/reassign; resident/reporter also notified on worker assignment (added to server assignment function). Treatment records, vaccination schedules, appointments preserved across reassignment. Assignment/admission events written to audit log.
-- **Patient Management bug fixes (this turn):** undefined `totalPages` in pagination footer (page crash whenever rows rendered) fixed; intake-visibility policy fixed at DB level. No mock data, no record deletions, no unrelated modules touched.
-- **Security hardening (DB-enforced, verified against live policies):** closed TRUNCATE grants, forged audit-log writes, client-writable assignment history, client edits to system-owned fields (`reporter_id`, `assigned_worker_id`); scoped public facility visibility; locked two RPC helpers from signed-out callers.
+- **Patient assignment (server/DB-enforced):** only Facility Administrators of approved facilities can assign/reassign; Health Workers cannot. Server function writes assignment-history trail. Duplicate assignment rejected. First assignment to a facility-less report auto-admits it to that facility; cases owned by another facility cannot be taken over.
+- **Intake visibility:** DB read policy also surfaces facility-less intake cases to admins of approved centers. Admission happens only via first assignment.
+- **Health Workers** see only currently assigned cases; manage appointments, vaccination schedules, notifications, treatment progress.
+- **Notifications:** workers notified on assign/reassign; resident/reporter also notified. Treatment records, schedules, appointments preserved across reassignment. Assignment/admission events written to audit log.
+- **Security hardening (DB-enforced):** closed TRUNCATE grants, forged audit-log writes, client-writable assignment history, client edits to system-owned fields; scoped public facility visibility; locked two RPC helpers from signed-out callers.
 - Auth: OTP via SMS (Semaphore) only for registration verification, first login, password change/reset; otherwise credential logins. Password reset via one-time server-side recovery token.
 - Standing preference: minimal targeted changes, no rebuilds, backward compatible, no mock data replacing working features.
 - Domain `bitecare.com` registered but serving an unrelated site; `bitecare.pages.dev` not resolving — no live deployment yet. Assistant has no Cloudflare access; deployment is user-driven.
@@ -39,8 +44,9 @@
 
 ## Open questions & assumptions
 
-- Live end-to-end assign → notify → worker-sees-case run not yet clicked through; needs testing with Nica/Zareth accounts (18 cases should now list for Nica).
-- 12-scenario end-to-end walkthrough (facility registration → approval → worker creation → assignment → access restrictions) needs real sign-ins on user's side.
+- New admin signup → SMS verify → login → facility registration → approval flow not yet clicked through end-to-end on desktop and mobile.
+- Live assign → notify → worker-sees-case run not yet tested with Nica/Zareth accounts (18 cases should list for Nica).
+- 12-scenario end-to-end walkthrough needs real sign-ins on user's side.
 - SMS gateway phone issue (jobs accepted, sends not completing) still unresolved; first-login OTP e2e test unverified.
 - GIS data source / map provider details not confirmed.
 - Vaccination schedule automation rules not fully specified.
