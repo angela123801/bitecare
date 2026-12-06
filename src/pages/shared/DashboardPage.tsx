@@ -4,6 +4,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/lib/supabase';
 import { formatRelativeTime, getErrorMessage } from '@/lib/utils';
 import { ROLE_LABELS, REPORT_STATUS_LABELS, REPORT_STATUS_COLORS, SEVERITY_COLORS, ANIMAL_TYPE_LABELS } from '@/config/constants';
+import UpcomingVaccinationSchedules from '@/components/user/UpcomingVaccinationSchedules';
 import type { BiteReport, UserRole } from '@/types';
 import {
   Loader2,
@@ -133,17 +134,6 @@ export default function DashboardPage() {
         const s: Record<string, number> = {};
         const today = new Date().toISOString().split('T')[0];
 
-        if (role === 'user') {
-          const [reportsRes, activeRes, vaccRes] = await Promise.all([
-            supabase.from('bite_reports').select('*', { count: 'exact', head: true }).eq('reporter_id', profile!.id),
-            supabase.from('bite_reports').select('*', { count: 'exact', head: true }).eq('reporter_id', profile!.id).in('status', ['reported', 'under_investigation', 'treatment_started', 'treatment_ongoing']),
-            supabase.from('vaccination_records').select('report_id, bite_reports!inner(reporter_id)', { count: 'exact', head: true }).eq('status', 'scheduled').gte('scheduled_date', today).eq('bite_reports.reporter_id', profile!.id),
-          ]);
-          s.myReports = reportsRes.count ?? 0;
-          s.activeCases = activeRes.count ?? 0;
-          s.upcomingVaccinations = vaccRes.count ?? 0;
-        }
-
         if (role === 'health_worker') {
           const [assignedRes, todayVaccRes, overdueRes, myReportsRes] = await Promise.all([
             supabase.from('bite_reports').select('*', { count: 'exact', head: true }).eq('assigned_worker_id', profile!.id).in('status', ['reported', 'under_investigation', 'treatment_started', 'treatment_ongoing']),
@@ -255,23 +245,9 @@ export default function DashboardPage() {
         </div>
       )}
 
-      {/* Stats Grid */}
+      {/* Stats Grid — residents no longer see the My Reports / Active Cases
+          cards; their dashboard is led by their vaccination schedules */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        {role === 'user' && (
-          <>
-            <StatsCard label="My Reports" value={stats.myReports ?? 0} icon={<FileText className="w-5 h-5 text-white" />} color="bg-primary-600" />
-            <StatsCard label="Active Cases" value={stats.activeCases ?? 0} icon={<AlertTriangle className="w-5 h-5 text-white" />} color="bg-warning-500" />
-            <StatsCard label="Upcoming Vaccinations" value={stats.upcomingVaccinations ?? 0} icon={<Syringe className="w-5 h-5 text-white" />} color="bg-accent-600" />
-          </>
-        )}
-        {role === 'health_worker' && (
-          <>
-            <StatsCard label="Assigned Cases" value={stats.assignedCases ?? 0} icon={<ClipboardList className="w-5 h-5 text-white" />} color="bg-primary-600" to="/cases" />
-            <StatsCard label="My Reports" value={stats.myReports ?? 0} icon={<FileText className="w-5 h-5 text-white" />} color="bg-primary-600" to="/my-reports" />
-            <StatsCard label="Today's Vaccinations" value={stats.todayVaccinations ?? 0} icon={<CalendarCheck className="w-5 h-5 text-white" />} color="bg-accent-600" />
-            <StatsCard label="Overdue Follow-ups" value={stats.overdueFollowups ?? 0} icon={<Clock className="w-5 h-5 text-white" />} color="bg-danger-500" />
-          </>
-        )}
         {(role === 'admin' || role === 'super_admin') && (
           <>
             <StatsCard label="Total Reports" value={stats.totalReports ?? 0} icon={<FileText className="w-5 h-5 text-white" />} color="bg-primary-600" to="/admin/reports" />
@@ -286,7 +262,19 @@ export default function DashboardPage() {
             )}
           </>
         )}
+        {role === 'health_worker' && (
+          <>
+            <StatsCard label="Assigned Cases" value={stats.assignedCases ?? 0} icon={<ClipboardList className="w-5 h-5 text-white" />} color="bg-primary-600" to="/cases" />
+            <StatsCard label="My Reports" value={stats.myReports ?? 0} icon={<FileText className="w-5 h-5 text-white" />} color="bg-primary-600" to="/my-reports" />
+            <StatsCard label="Today's Vaccinations" value={stats.todayVaccinations ?? 0} icon={<CalendarCheck className="w-5 h-5 text-white" />} color="bg-accent-600" />
+            <StatsCard label="Overdue Follow-ups" value={stats.overdueFollowups ?? 0} icon={<Clock className="w-5 h-5 text-white" />} color="bg-danger-500" />
+          </>
+        )}
       </div>
+
+      {/* Resident: upcoming vaccination schedules in place of the old
+          My Reports / Active Cases cards */}
+      {role === 'user' && <UpcomingVaccinationSchedules />}
 
       {/* Quick Actions */}
       {(role === 'user' || role === 'health_worker') && (
