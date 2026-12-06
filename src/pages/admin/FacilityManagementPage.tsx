@@ -8,6 +8,7 @@ import {
 import { getErrorMessage } from '@/lib/utils';
 import { isValidLatLng } from '@/lib/geo';
 import LocationPicker, { type LatLngValue } from '@/components/map/LocationPicker';
+import FacilityDetailModal from '@/components/admin/FacilityDetailModal';
 import type { HealthcareFacility, Barangay, FacilityVerificationStatus } from '@/types';
 import {
   Plus, Loader2, MapPin, Phone, Clock, X, Pencil, Inbox,
@@ -73,11 +74,13 @@ function VerificationBadge({ status }: { status: FacilityVerificationStatus }) {
 
 export default function FacilityManagementPage() {
   const { isRole } = useAuth();
+  const isSuperAdmin = isRole('super_admin');
   const [facilities, setFacilities] = useState<HealthcareFacility[]>([]);
   const [barangays, setBarangays] = useState<Barangay[]>([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<HealthcareFacility | null>(null);
+  const [detail, setDetail] = useState<HealthcareFacility | null>(null);
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -87,10 +90,14 @@ export default function FacilityManagementPage() {
 
   async function loadFacilities() {
     setLoading(true);
-    const { data, error: err } = await supabase
+    // Super Admin reviews approved Animal Bite Centers only; the Facility
+    // Administrator keeps the full management list.
+    let query = supabase
       .from('healthcare_facilities')
       .select('*, barangay:barangays(name)')
       .order('name');
+    if (isSuperAdmin) query = query.eq('type', 'animal_bite_center');
+    const { data, error: err } = await query;
     if (err) { setError(getErrorMessage(err, 'Unable to load facilities.')); setFacilities([]); }
     else setFacilities((data as unknown as HealthcareFacility[]) ?? []);
     setLoading(false);
@@ -225,22 +232,23 @@ export default function FacilityManagementPage() {
 
   const activeCount = facilities.filter(f => f.is_active).length;
   const reviewCount = facilities.filter(f => f.verification_status === 'needs_review').length;
-  const isSuperAdmin = isRole('super_admin');
   const pending = facilities.filter(f => f.approval_status === 'pending');
 
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Healthcare Facilities</h1>
+          <h1 className="text-2xl font-bold text-gray-900">{isSuperAdmin ? 'ABC Centers' : 'Healthcare Facilities'}</h1>
           <p className="text-sm text-gray-500 mt-1">
             {facilities.length} facilities · {activeCount} active
             {reviewCount > 0 && ` · ${reviewCount} awaiting verification`}
           </p>
         </div>
-        <button onClick={() => { setEditing(null); setForm(defaultForm()); setError(''); setShowForm(true); }} className="btn-primary flex items-center gap-2">
-          <Plus className="w-4 h-4" /> Add Facility
-        </button>
+        {!isSuperAdmin && (
+          <button onClick={() => { setEditing(null); setForm(defaultForm()); setError(''); setShowForm(true); }} className="btn-primary flex items-center gap-2">
+            <Plus className="w-4 h-4" /> Add Facility
+          </button>
+        )}
       </div>
 
       {isSuperAdmin && pending.length > 0 && (
@@ -446,9 +454,11 @@ export default function FacilityManagementPage() {
                     )}
                   </div>
                 </div>
-                <button onClick={() => openEdit(f)} aria-label={`Edit ${f.name}`} className="p-1.5 rounded text-gray-400 hover:text-primary-600 hover:bg-primary-50 flex-shrink-0">
-                  <Pencil className="w-4 h-4" />
-                </button>
+                {!isSuperAdmin && (
+                  <button onClick={() => openEdit(f)} aria-label={`Edit ${f.name}`} className="p-1.5 rounded text-gray-400 hover:text-primary-600 hover:bg-primary-50 flex-shrink-0">
+                    <Pencil className="w-4 h-4" />
+                  </button>
+                )}
               </div>
 
               {f.address && (
@@ -471,28 +481,42 @@ export default function FacilityManagementPage() {
               )}
 
               <div className="flex items-center gap-2 pt-1 border-t border-gray-100">
-                {f.verification_status !== 'verified' && (
+                {isSuperAdmin ? (
                   <button
-                    onClick={() => markVerified(f)}
-                    disabled={busyId === f.id}
-                    className="flex items-center gap-1.5 text-xs font-medium text-success-700 hover:text-success-800 px-2 py-1.5 rounded-lg hover:bg-success-50 transition-colors disabled:opacity-60"
+                    onClick={() => setDetail(f)}
+                    className="flex items-center gap-1.5 text-xs font-medium text-primary-700 hover:text-primary-800 px-2 py-1.5 rounded-lg hover:bg-primary-50 transition-colors"
                   >
-                    {busyId === f.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheck className="w-3.5 h-3.5" />}
-                    Mark verified
+                    <Info className="w-3.5 h-3.5" />
+                    View details
                   </button>
+                ) : (
+                  <>
+                    <button
+                      onClick={() => markVerified(f)}
+                      disabled={busyId === f.id}
+                      className="flex items-center gap-1.5 text-xs font-medium text-success-700 hover:text-success-800 px-2 py-1.5 rounded-lg hover:bg-success-50 transition-colors disabled:opacity-60"
+                    >
+                      {busyId === f.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheck className="w-3.5 h-3.5" />}
+                      Mark verified
+                    </button>
+                    <button
+                      onClick={() => toggleActive(f)}
+                      disabled={busyId === f.id}
+                      className="flex items-center gap-1.5 text-xs font-medium text-gray-600 hover:text-gray-900 px-2 py-1.5 rounded-lg hover:bg-gray-50 transition-colors ml-auto disabled:opacity-60"
+                    >
+                      {f.is_active ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                      {f.is_active ? 'Deactivate' : 'Activate'}
+                    </button>
+                  </>
                 )}
-                <button
-                  onClick={() => toggleActive(f)}
-                  disabled={busyId === f.id}
-                  className="flex items-center gap-1.5 text-xs font-medium text-gray-600 hover:text-gray-900 px-2 py-1.5 rounded-lg hover:bg-gray-50 transition-colors ml-auto disabled:opacity-60"
-                >
-                  {f.is_active ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                  {f.is_active ? 'Deactivate' : 'Activate'}
-                </button>
               </div>
             </div>
           ))}
         </div>
+      )}
+
+      {detail && (
+        <FacilityDetailModal facility={detail} onClose={() => setDetail(null)} />
       )}
     </div>
   );

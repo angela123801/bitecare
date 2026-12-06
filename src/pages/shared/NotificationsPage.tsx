@@ -153,7 +153,7 @@ export default function NotificationsPage() {
         navigate(`${caseBase}/${n.reference_id}`);
         return;
       }
-      navigate(isRole('user') ? '/my-reports' : caseBase);
+      navigate(isRole('health_worker') ? '/my-reports' : caseBase);
     }
   };
 

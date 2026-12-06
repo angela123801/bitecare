@@ -116,15 +116,16 @@ export default function App() {
               <Route path="/education" element={<EducationPage />} />
               <Route path="/first-aid" element={<FirstAidPage />} />
 
-              {/* User */}
-              <Route path="/my-reports" element={<MyReportsPage />} />
+              {/* Health Worker+ — residents no longer have My Reports */}
+              <Route path="/my-reports" element={<ProtectedRoute minRole="health_worker"><MyReportsPage /></ProtectedRoute>} />
               <Route path="/reports/new" element={<ProtectedRoute denyRole="super_admin"><NewReportPage /></ProtectedRoute>} />
               <Route path="/reports/:id" element={<ReportDetailPage />} />
               <Route path="/my-vaccinations" element={<MyVaccinationsPage />} />
 
-              {/* Health Worker+ */}
-              <Route path="/vaccinations" element={<ProtectedRoute minRole="health_worker"><VaccinationManagementPage /></ProtectedRoute>} />
-              <Route path="/appointments" element={<ProtectedRoute minRole="health_worker"><AppointmentsPage /></ProtectedRoute>} />
+              {/* Health Worker+ — excluded for Super Admin, who manages no
+                  vaccinations or appointments directly */}
+              <Route path="/vaccinations" element={<ProtectedRoute minRole="health_worker" denyRole="super_admin"><VaccinationManagementPage /></ProtectedRoute>} />
+              <Route path="/appointments" element={<ProtectedRoute minRole="health_worker" denyRole="super_admin"><AppointmentsPage /></ProtectedRoute>} />
               <Route path="/cases" element={<ProtectedRoute minRole="health_worker"><AllReportsPage detailPath="/cases" title="Case Management" /></ProtectedRoute>} />
               <Route path="/cases/:id" element={<ProtectedRoute minRole="health_worker"><ReportDetailPage /></ProtectedRoute>} />
 
@@ -133,7 +134,7 @@ export default function App() {
               <Route path="/admin/reports/:id" element={<ProtectedRoute minRole="admin"><ReportDetailPage /></ProtectedRoute>} />
               <Route path="/admin/users" element={<ProtectedRoute minRole="admin"><UserManagementPage /></ProtectedRoute>} />
               <Route path="/admin/patients" element={<ProtectedRoute minRole="admin"><PatientAssignmentsPage /></ProtectedRoute>} />
-              <Route path="/admin/users/new" element={<ProtectedRoute minRole="health_worker"><CreateAccountPage /></ProtectedRoute>} />
+              <Route path="/admin/users/new" element={<ProtectedRoute minRole="admin" denyRole="super_admin"><CreateAccountPage /></ProtectedRoute>} />
               <Route path="/admin/facility-registration" element={<ProtectedRoute minRole="admin"><FacilityRegisterPage /></ProtectedRoute>} />
               <Route path="/admin/facilities" element={<ProtectedRoute minRole="admin"><FacilityManagementPage /></ProtectedRoute>} />
               <Route path="/admin/education" element={<ProtectedRoute minRole="admin"><EducationManagementPage /></ProtectedRoute>} />

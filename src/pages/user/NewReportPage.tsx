@@ -223,6 +223,11 @@ export default function NewReportPage() {
         incident_latitude: f.incident_latitude ? Number(f.incident_latitude) : null,
         incident_longitude: f.incident_longitude ? Number(f.incident_longitude) : null,
         status: 'reported' as const,
+        // Health Workers file reports on behalf of their facility; the
+        // database rejects a worker submission without this stamp.
+        ...(profile?.role === 'health_worker' && profile.facility_id
+          ? { assigned_facility_id: profile.facility_id }
+          : {}),
       }).select('id').single();
 
       if (err || !report) {
@@ -296,16 +301,28 @@ export default function NewReportPage() {
           </div>
 
           <div className="flex flex-col sm:flex-row gap-3 justify-center">
-            <Link to="/my-reports" className="btn-secondary px-5 py-2.5 flex items-center justify-center gap-2">
-              <FileText className="w-4 h-4" /> View My Reports
-            </Link>
-            <button
-              type="button"
-              onClick={() => navigate('/dashboard')}
-              className="btn-primary px-5 py-2.5"
-            >
-              Back to Dashboard
-            </button>
+            {profile?.role === 'health_worker' ? (
+              <Link to="/my-reports" className="btn-secondary px-5 py-2.5 flex items-center justify-center gap-2">
+                <FileText className="w-4 h-4" /> View My Reports
+              </Link>
+            ) : (
+              <button
+                type="button"
+                onClick={() => navigate('/dashboard')}
+                className="btn-secondary px-5 py-2.5"
+              >
+                Back to Dashboard
+              </button>
+            )}
+            {profile?.role === 'health_worker' && (
+              <button
+                type="button"
+                onClick={() => navigate('/dashboard')}
+                className="btn-primary px-5 py-2.5"
+              >
+                Back to Dashboard
+              </button>
+            )}
           </div>
         </div>
       </div>

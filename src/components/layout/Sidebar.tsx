@@ -41,7 +41,6 @@ function useNavItems(): NavItem[] {
     return [
       ...base,
       { label: 'Report Bite', path: '/reports/new', icon: <PawPrint className="w-5 h-5" /> },
-      { label: 'My Reports', path: '/my-reports', icon: <FileText className="w-5 h-5" /> },
       { label: 'Vaccinations', path: '/my-vaccinations', icon: <Syringe className="w-5 h-5" /> },
       { label: 'Map', path: '/map', icon: <Map className="w-5 h-5" /> },
       { label: 'First Aid', path: '/first-aid', icon: <Heart className="w-5 h-5" /> },
@@ -55,7 +54,7 @@ function useNavItems(): NavItem[] {
     return [
       ...base,
       { label: 'Cases', path: '/cases', icon: <Stethoscope className="w-5 h-5" /> },
-      { label: 'Create Account', path: '/admin/users/new', icon: <UserPlus className="w-5 h-5" /> },
+      { label: 'My Reports', path: '/my-reports', icon: <FileText className="w-5 h-5" /> },
       { label: 'Vaccinations', path: '/vaccinations', icon: <Syringe className="w-5 h-5" /> },
       { label: 'Appointments', path: '/appointments', icon: <CalendarDays className="w-5 h-5" /> },
       { label: 'Map', path: '/map', icon: <Map className="w-5 h-5" /> },
@@ -69,6 +68,7 @@ function useNavItems(): NavItem[] {
       ...base,
       { label: 'Bite Reports', path: '/admin/reports', icon: <FileText className="w-5 h-5" /> },
       { label: 'Patient Management', path: '/admin/patients', icon: <ClipboardList className="w-5 h-5" /> },
+      { label: 'Create Account', path: '/admin/users/new', icon: <UserPlus className="w-5 h-5" /> },
       { label: 'Vaccinations', path: '/vaccinations', icon: <Syringe className="w-5 h-5" /> },
       { label: 'Appointments', path: '/appointments', icon: <CalendarDays className="w-5 h-5" /> },
       { label: 'Facilities', path: '/admin/facilities', icon: <Building2 className="w-5 h-5" /> },
@@ -80,18 +80,16 @@ function useNavItems(): NavItem[] {
     ];
   }
 
-  // super_admin — oversees the whole system but works no cases. The bite
-  // report, vaccination and appointment screens are all view-only for this
-  // role, so they stay in the navigation as read-only review surfaces.
+  // super_admin — oversees the whole system but works no cases and no
+  // accounts. Bite reports are view-only review surfaces; Vaccinations,
+  // Appointments and Create Account are excluded entirely, and facilities are
+  // managed through the read-only ABC Center directory.
   return [
     ...base,
     { label: 'Bite Reports', path: '/admin/reports', icon: <FileText className="w-5 h-5" /> },
-    { label: 'Facilities', path: '/admin/facilities', icon: <Building2 className="w-5 h-5" /> },
+    { label: 'ABC Centers', path: '/admin/facilities', icon: <Building2 className="w-5 h-5" /> },
     { label: 'Map', path: '/map', icon: <Map className="w-5 h-5" /> },
     { label: 'Users', path: '/admin/users', icon: <Users className="w-5 h-5" /> },
-    { label: 'Create Account', path: '/admin/users/new', icon: <UserPlus className="w-5 h-5" /> },
-    { label: 'Vaccinations', path: '/vaccinations', icon: <Syringe className="w-5 h-5" /> },
-    { label: 'Appointments', path: '/appointments', icon: <CalendarDays className="w-5 h-5" /> },
     { label: 'Education', path: '/admin/education', icon: <BookOpen className="w-5 h-5" /> },
     { label: 'Analytics', path: '/admin/analytics', icon: <BarChart3 className="w-5 h-5" /> },
     { label: 'Audit Log', path: '/admin/audit-log', icon: <ScrollText className="w-5 h-5" /> },

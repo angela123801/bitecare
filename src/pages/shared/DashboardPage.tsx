@@ -142,20 +142,19 @@ export default function DashboardPage() {
           s.myReports = reportsRes.count ?? 0;
           s.activeCases = activeRes.count ?? 0;
           s.upcomingVaccinations = vaccRes.count ?? 0;
-
-          const { data } = await supabase.from('bite_reports').select('*').eq('reporter_id', profile!.id).order('created_at', { ascending: false }).limit(5);
-          if (!cancelled) setReports(data ?? []);
         }
 
         if (role === 'health_worker') {
-          const [assignedRes, todayVaccRes, overdueRes] = await Promise.all([
+          const [assignedRes, todayVaccRes, overdueRes, myReportsRes] = await Promise.all([
             supabase.from('bite_reports').select('*', { count: 'exact', head: true }).eq('assigned_worker_id', profile!.id).in('status', ['reported', 'under_investigation', 'treatment_started', 'treatment_ongoing']),
             supabase.from('vaccination_records').select('*', { count: 'exact', head: true }).eq('scheduled_date', today).eq('status', 'scheduled'),
             supabase.from('vaccination_records').select('*', { count: 'exact', head: true }).eq('status', 'scheduled').lt('scheduled_date', today),
+            supabase.from('bite_reports').select('*', { count: 'exact', head: true }).eq('reporter_id', profile!.id),
           ]);
           s.assignedCases = assignedRes.count ?? 0;
           s.todayVaccinations = todayVaccRes.count ?? 0;
           s.overdueFollowups = overdueRes.count ?? 0;
+          s.myReports = myReportsRes.count ?? 0;
 
           const { data } = await supabase.from('bite_reports').select('*').eq('assigned_worker_id', profile!.id).in('status', ['reported', 'under_investigation', 'treatment_started', 'treatment_ongoing']).order('created_at', { ascending: false }).limit(5);
           if (!cancelled) setReports(data ?? []);
@@ -260,7 +259,7 @@ export default function DashboardPage() {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {role === 'user' && (
           <>
-            <StatsCard label="My Reports" value={stats.myReports ?? 0} icon={<FileText className="w-5 h-5 text-white" />} color="bg-primary-600" to="/my-reports" />
+            <StatsCard label="My Reports" value={stats.myReports ?? 0} icon={<FileText className="w-5 h-5 text-white" />} color="bg-primary-600" />
             <StatsCard label="Active Cases" value={stats.activeCases ?? 0} icon={<AlertTriangle className="w-5 h-5 text-white" />} color="bg-warning-500" />
             <StatsCard label="Upcoming Vaccinations" value={stats.upcomingVaccinations ?? 0} icon={<Syringe className="w-5 h-5 text-white" />} color="bg-accent-600" />
           </>
@@ -268,6 +267,7 @@ export default function DashboardPage() {
         {role === 'health_worker' && (
           <>
             <StatsCard label="Assigned Cases" value={stats.assignedCases ?? 0} icon={<ClipboardList className="w-5 h-5 text-white" />} color="bg-primary-600" to="/cases" />
+            <StatsCard label="My Reports" value={stats.myReports ?? 0} icon={<FileText className="w-5 h-5 text-white" />} color="bg-primary-600" to="/my-reports" />
             <StatsCard label="Today's Vaccinations" value={stats.todayVaccinations ?? 0} icon={<CalendarCheck className="w-5 h-5 text-white" />} color="bg-accent-600" />
             <StatsCard label="Overdue Follow-ups" value={stats.overdueFollowups ?? 0} icon={<Clock className="w-5 h-5 text-white" />} color="bg-danger-500" />
           </>
@@ -302,7 +302,7 @@ export default function DashboardPage() {
             ) : (
               <>
                 <QuickAction to="/cases" icon={<Stethoscope className="w-5 h-5" />} label="Case Management" />
-                <QuickAction to="/map" icon={<MapPin className="w-5 h-5" />} label="Bite Report Map" />
+                <QuickAction to="/my-reports" icon={<FileText className="w-5 h-5" />} label="My Reports" />
                 <QuickAction to="/vaccinations" icon={<Syringe className="w-5 h-5" />} label="Vaccinations" />
               </>
             )}
@@ -310,24 +310,26 @@ export default function DashboardPage() {
         </div>
       )}
 
-      {/* Recent Reports / Cases */}
-      <div>
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="text-lg font-semibold text-gray-900">
-            {role === 'health_worker' ? 'Recent Assigned Cases' : 'Recent Reports'}
-          </h2>
-          <Link to={role === 'user' ? '/my-reports' : role === 'health_worker' ? '/cases' : '/admin/reports'} className="text-sm font-medium text-primary-600 hover:text-primary-700 flex items-center gap-1">
-            View all <ChevronRight className="w-4 h-4" />
-          </Link>
+      {/* Recent Reports / Cases — residents no longer see this section */}
+      {role !== 'user' && (
+        <div>
+          <div className="flex items-center justify-between mb-3">
+            <h2 className="text-lg font-semibold text-gray-900">
+              {role === 'health_worker' ? 'Recent Assigned Cases' : 'Recent Reports'}
+            </h2>
+            <Link to={role === 'health_worker' ? '/cases' : '/admin/reports'} className="text-sm font-medium text-primary-600 hover:text-primary-700 flex items-center gap-1">
+              View all <ChevronRight className="w-4 h-4" />
+            </Link>
+          </div>
+          <div className="bg-white rounded-xl border border-gray-200 shadow-sm divide-y divide-gray-100">
+            {reports.length === 0 ? (
+              <EmptyState message="No reports to display." />
+            ) : (
+              reports.map((r) => <ReportRow key={r.id} report={r} />)
+            )}
+          </div>
         </div>
-        <div className="bg-white rounded-xl border border-gray-200 shadow-sm divide-y divide-gray-100">
-          {reports.length === 0 ? (
-            <EmptyState message={role === 'user' ? "You haven\u2019t filed any reports yet." : 'No reports to display.'} />
-          ) : (
-            reports.map((r) => <ReportRow key={r.id} report={r} />)
-          )}
-        </div>
-      </div>
+      )}
     </div>
   );
 }

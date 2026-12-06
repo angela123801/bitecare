@@ -33,7 +33,8 @@ const STATUS_OPTIONS: { value: '' | ReportStatus; label: string }[] = [
 ];
 
 export default function MyReportsPage() {
-  const { user } = useAuth();
+  const { user, profile } = useAuth();
+  const isWorker = profile?.role === 'health_worker';
   const [reports, setReports] = useState<BiteReport[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -73,7 +74,9 @@ export default function MyReportsPage() {
       <p className="text-gray-500 text-sm mb-6 max-w-sm">
         {statusFilter
           ? 'You have no reports with this status. Try a different filter.'
-          : "You haven't submitted any bite reports. If you or someone you know has been bitten, file a report to get help."}
+          : isWorker
+            ? 'You have not prepared any bite reports yet. File one to submit it to your Facility Administrator.'
+            : "You haven't submitted any bite reports. If you or someone you know has been bitten, file a report to get help."}
       </p>
       {statusFilter ? (
         <button onClick={() => setStatusFilter('')} className="btn-secondary flex items-center gap-2">
@@ -90,7 +93,14 @@ export default function MyReportsPage() {
   return (
     <div className="max-w-3xl mx-auto">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
-        <h1 className="text-2xl font-bold text-gray-900">My Reports</h1>
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900">My Reports</h1>
+          {isWorker && (
+            <p className="text-sm text-gray-500 mt-1">
+              Reports you prepared for {profile?.facility_id ? 'your facility' : 'your facility (once linked)'}.
+            </p>
+          )}
+        </div>
         <Link to="/reports/new" className="btn-primary flex items-center gap-2 self-start">
           <Plus className="w-4 h-4" /> New Report
         </Link>
