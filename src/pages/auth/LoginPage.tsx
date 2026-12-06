@@ -14,6 +14,7 @@ import {
   OtpError,
   type OtpChannel,
   type OtpChannelOption,
+  type OtpSendResult,
 } from '@/lib/otp';
 import { normalizePhMobile, isValidPhMobile } from '@/lib/utils';
 
@@ -58,13 +59,16 @@ export default function LoginPage() {
   // Residents sign in with their phone number, so normalise it before it is sent.
   const normalizedIdentifier = () => (isStaff ? identifier.trim() : normalizePhMobile(identifier));
 
-  const sendCode = async (channel: OtpChannel, keepSelection: boolean, idOverride?: string) => {
+  const sendCode = async (channel: OtpChannel, keepSelection: boolean, idOverride?: string): Promise<OtpSendResult> => {
     const result = await sendOtp({
       purpose: 'login',
       channel,
       identifier: idOverride ?? normalizedIdentifier(),
       password,
     });
+    // A verified account gets its session back without a code; the OTP panel
+    // state is only updated when a code was actually sent.
+    if (result.access_token && result.refresh_token) return result;
     if (!keepSelection) setSelectedChannel(result.channel);
     setDestinationMasked(result.destination_masked);
     setExpiresIn(result.expires_in);
@@ -93,13 +97,25 @@ export default function LoginPage() {
     setIdentifier(id);
     setLoading(true);
     try {
-      // Send the code immediately. The server resolves the account, checks the
-      // password and sends the SMS in a single request, so there is no extra
-      // round trip before the message goes out. SMS is the only method, for
-      // every role, and the server enforces that regardless of the UI.
+      // The server checks the password and either hands back a session
+      // directly (already-verified accounts sign in without a code) or sends
+      // the first-login SMS code to the account's mobile number. SMS is the
+      // only method, for every role, and the server enforces that regardless
+      // of the UI.
       setChannels([]);
       setSelectedChannel('sms');
-      await sendCode('sms', true, id);
+      const result = await sendCode('sms', true, id);
+      if (result.access_token && result.refresh_token) {
+        // Verified account: credentials alone were enough, no code needed.
+        const profile = await applySession(result.access_token, result.refresh_token);
+        if (preselectedRole && profile && profile.role !== preselectedRole) {
+          await signOut();
+          setError(`${ROLE_MISMATCH_MESSAGE} This is a ${ROLE_LABELS[profile.role]} account.`);
+          return;
+        }
+        navigate('/dashboard', { replace: true });
+        return;
+      }
       setStep('otp');
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Sign in failed');

@@ -191,6 +191,31 @@ Deno.serve(async (req: Request) => {
 
         userId = String(resolved.id);
         loginPassword = password;
+
+        // A verified account signs in with its credentials alone — no SMS code.
+        // The code is reserved for the first login of a not-yet-verified
+        // account (which also completes its verification) and for recovery.
+        const { data: statusRow } = await adminClient
+          .from('profiles')
+          .select('verification_status')
+          .eq('id', userId)
+          .maybeSingle();
+        if (statusRow?.verification_status === 'verified') {
+          const session = await checkPassword(String(resolved.auth_email ?? resolved.email), password);
+          if (!session) return json({ error: 'Invalid sign-in ID or password' }, 401);
+          await adminClient.from('audit_logs').insert({
+            action: 'login_success',
+            entity_type: 'account',
+            entity_id: userId,
+            new_values: { purpose, method: 'password_only' },
+          });
+          return json({
+            ok: true,
+            purpose,
+            access_token: session.access_token,
+            refresh_token: session.refresh_token,
+          });
+        }
       } else if (purpose === 'password_recovery') {
         // The user cannot sign in, so identity is proven by the OTP itself.
         // Respond identically whether or not the account exists, so this
@@ -384,6 +409,16 @@ Deno.serve(async (req: Request) => {
 
       // Login: password and code have both passed, so hand back the session.
       if (purpose === 'login' && loginSession) {
+        // The first successful login completes verification, so later logins
+        // no longer need a code.
+        const { data: statusRow } = await adminClient
+          .from('profiles')
+          .select('verification_status')
+          .eq('id', userId)
+          .maybeSingle();
+        if (statusRow?.verification_status === 'pending_verification') {
+          await adminClient.rpc('mark_account_verified', { p_user_id: userId });
+        }
         return json({
           ok: true,
           purpose,

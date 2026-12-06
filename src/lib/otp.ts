@@ -16,6 +16,9 @@ export interface OtpSendResult {
   provider_configured: boolean;
   expires_in: number;
   resend_in: number;
+  /** Present when the account was already verified and no code was needed. */
+  access_token?: string;
+  refresh_token?: string;
 }
 
 export interface OtpVerifyResult {
