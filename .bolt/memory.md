@@ -2,47 +2,43 @@
 
 ## Product intent & audience
 
-- Web application for animal bite management, monitoring, and decision support in Bacolod City, Philippines.
-- Core features: role-based access control (RBAC), interactive GIS mapping, automated vaccination scheduling.
-- Audience: healthcare workers, public health officials, and administrative staff involved in animal bite case tracking and response.
-- Deployment target: Cloudflare Pages with custom domain `bitecare.com`.
+- Web application for animal bite management, monitoring, and decision support in Bacolod City, Philippines ("BiteCare").
+- Core features: multi-role RBAC with facility-based scoping, interactive GIS mapping, automated vaccination scheduling.
+- Audience: City Health Office (Super Admin), Facility Administrators, Health Workers, and Residents/Patients.
+- Deployment target: Cloudflare Pages, custom domain `bitecare.com`.
 
 ## Brand personality & voice
 
-- Clinical-public-health tool; professional, trustworthy, and task-oriented.
-- Name "BiteCare" emphasizes care and proactive health management.
-- Communication likely blends operational clarity (for staff workflows) with accessible public-health tone.
+- Clinical public-health tool; professional, trustworthy, task-oriented.
+- "BiteCare" emphasizes care and proactive health management; blend operational clarity with accessible public-health tone.
 
 ## Visual design & UX direction
 
-- Stack: Vite + React, Tailwind CSS, Lucide React icons; `@/` path alias maps to `src/`.
-- User expects production-grade, distinctive (non-cookie-cutter) UI; avoid generic dashboard templates.
-- Avoid installing extra UI/icon/theme packages unless explicitly requested or unavoidable.
-- GIS mapping is a central UX element — interactive maps should be a first-class, polished component.
-- Production readiness includes Lighthouse audit performance, canonical redirect verification, and search-visibility settings.
+- Stack: Vite + React, Tailwind CSS, Lucide React icons; `@/` alias maps to `src/`.
+- Production-grade, distinctive UI; avoid generic dashboard templates and extra UI/icon packages unless unavoidable.
+- GIS map is a first-class polished component: markers, filtering (now including per-facility filter), report visualization; public map exposes no patient PII (names, contacts, private addresses, medical data).
+- Responsive for desktop and mobile browsers.
+- Resident dashboard focused on personal case/treatment monitoring (status, schedules, appointments, notifications).
+- Pending facilities see a holding/approval-gate screen instead of operational features.
 
 ## Decisions, constraints & rationale
 
-- Domain `bitecare.com` has been purchased/registered by the user.
-- `bitecare.com` is currently serving an unrelated health-news site — not this app — indicating the domain is not yet pointed to the project deployment.
-- `bitecare.pages.dev` does not resolve, implying no live Cloudflare Pages deployment exists yet.
-- Deployment path decided: Cloudflare Pages, with `bitecare.com` and `www.bitecare.com` as custom domains; Cloudflare handles DNS automatically only if the domain is in the same Cloudflare account.
-- If domain was registered outside Cloudflare, nameservers must be updated at the registrar or DNS records manually configured.
-- Assistant has no direct access to the user's Cloudflare account; deployment and domain attachment must be user-driven.
-- Auth uses OTP via SMS gateway (Semaphore default). OTP flows redesigned Facebook-style: OTP only for (1) registration mobile verification, (2) first login, (3) password change/reset. Normal logins use credentials only, no SMS.
-- First-login OTP implemented via existing `verification_status` flag (`pending_verification` → `verified`) — no schema change; existing accounts untouched, none locked out.
-- OTP security (server-enforced): random 6-digit, 5-min expiry, 5 attempts max, 60s resend cooldown, 5 codes/hour, single use, hashed storage, old codes invalidated on reissue; no account-existence leaks (identical rejection messages).
-- Password reset uses a one-time recovery token server-side; it is the only password-change path in the app.
-- Existing roles preserved: Super Admin, Admin, Health Worker, Resident/User, with role-based redirects.
-- Standing user preference: minimal, targeted changes; no rebuilding of existing systems; backward compatibility and no regression to unrelated modules.
+- **Role model (implemented):** Super Admin (City Health Office), Facility Administrator (renamed from Admin; accounts only originate from facility registration, one per facility), Health Worker (facility-linked), Resident/User (public self-registration on login page). Existing accounts preserved; Admin accounts migrated to Facility Administrator.
+- **Facility lifecycle:** facilities self-register (public screen, SMS-verified admin account via existing OTP machinery), remain pending until Super Admin approves/rejects (rejection requires reason, deactivates facility, keeps note). Unapproved facilities blocked at both UI gate and database level; public map shows only approved facilities.
+- **Super Admin is strictly READ-ONLY on patient records/bite reports** — no editing, no account creation (DB rejects attempts); has centralized monitoring dashboard with facility filtering on reports, user directory, and map; facility name shown per report.
+- **Assignments:** only Facility Administrator assigns/reassigns patients to Health Workers (same-facility workers only), via server-enforced function writing an assignment-history trail (previous/current worker). Reassignment preserves facility association. Health Workers cannot assign/reassign.
+- **Health Workers** access only their assigned cases and their own facility's records; manage appointments, vaccination schedules, notifications, treatment progress.
+- **Security hardening (DB-enforced, verified against live policies):** closed TRUNCATE grants on all tables (bypassed RLS), forged audit-log writes, client-writable assignment history, and client edits to system-owned fields (`reporter_id`, `assigned_worker_id`) on reports/notifications/vaccination records; scoped public facility visibility; locked down two RPC helpers from signed-out callers.
+- **Data relationships:** Facility Admin/Health Worker → facility ID; Bite Report → facility ID + resident ID; Assignment → bite report ID + worker ID.
+- Activity logs maintained for facility approvals, account creation, assignments/reassignments.
+- Auth: OTP via SMS (Semaphore); OTP only for registration verification, first login, password change/reset; normal logins credential-only. First-login verification via `verification_status` flag. Password reset via one-time server-side recovery token.
+- Standing preference: minimal targeted changes, no rebuilds, backward compatible, no mock data replacing working features.
+- Domain `bitecare.com` registered but serving an unrelated site; `bitecare.pages.dev` not resolving — no live deployment yet. Assistant has no Cloudflare access; deployment is user-driven.
 
 ## Open questions & assumptions
 
-- Registrar where the domain was purchased (Cloudflare vs. third-party) — determines whether nameserver changes are needed.
-- Whether a Cloudflare Pages project has been created or still pending.
-- Actual live URL once deployment is connected — needed to re-run Lighthouse audits and verify canonical/search settings.
-- SMS gateway phone issue: device accepts jobs but doesn't complete sends — user must verify on the device.
-- End-to-end first-login OTP test (code arrival → account flips to verified) still unverified due to the gateway phone issue.
-- RBAC roles and permissions structure not yet detailed in context.
-- GIS data source and map provider (e.g., Leaflet, Mapbox) not yet confirmed.
-- Vaccination schedule rules and automation logic not yet specified.
+- Registrar for `bitecare.com` (Cloudflare vs. third-party) — affects nameserver steps; Pages project creation status unknown.
+- 12-scenario end-to-end walkthrough (facility registration → approval → worker creation → assignment → access restrictions) needs real sign-ins on user's side.
+- SMS gateway phone issue (jobs accepted, sends not completing) still unresolved; first-login OTP e2e test unverified.
+- GIS data source / map provider details not confirmed.
+- Vaccination schedule automation rules not fully specified.
