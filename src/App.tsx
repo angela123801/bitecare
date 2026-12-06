@@ -50,6 +50,7 @@ const AllReportsPage = lazy(() => import('@/pages/admin/AllReportsPage'));
 const UserManagementPage = lazy(() => import('@/pages/admin/UserManagementPage'));
 const CreateAccountPage = lazy(() => import('@/pages/admin/CreateAccountPage'));
 const FacilityManagementPage = lazy(() => import('@/pages/admin/FacilityManagementPage'));
+const PatientAssignmentsPage = lazy(() => import('@/pages/admin/PatientAssignmentsPage'));
 const EducationManagementPage = lazy(() => import('@/pages/admin/EducationManagementPage'));
 const VaccinationManagementPage = lazy(() => import('@/pages/shared/VaccinationManagementPage'));
 const AppointmentsPage = lazy(() => import('@/pages/shared/AppointmentsPage'));
@@ -129,6 +130,7 @@ export default function App() {
               <Route path="/admin/reports" element={<ProtectedRoute minRole="admin"><AllReportsPage detailPath="/admin/reports" /></ProtectedRoute>} />
               <Route path="/admin/reports/:id" element={<ProtectedRoute minRole="admin"><ReportDetailPage /></ProtectedRoute>} />
               <Route path="/admin/users" element={<ProtectedRoute minRole="admin"><UserManagementPage /></ProtectedRoute>} />
+              <Route path="/admin/patients" element={<ProtectedRoute minRole="admin"><PatientAssignmentsPage /></ProtectedRoute>} />
               <Route path="/admin/users/new" element={<ProtectedRoute minRole="health_worker"><CreateAccountPage /></ProtectedRoute>} />
               <Route path="/admin/facilities" element={<ProtectedRoute minRole="admin"><FacilityManagementPage /></ProtectedRoute>} />
               <Route path="/admin/education" element={<ProtectedRoute minRole="admin"><EducationManagementPage /></ProtectedRoute>} />

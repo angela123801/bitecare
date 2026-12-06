@@ -20,6 +20,7 @@ import {
   ChevronRight,
   Stethoscope,
   UserPlus,
+  ClipboardList,
 } from 'lucide-react';
 
 interface NavItem {
@@ -67,6 +68,7 @@ function useNavItems(): NavItem[] {
     return [
       ...base,
       { label: 'Bite Reports', path: '/admin/reports', icon: <FileText className="w-5 h-5" /> },
+      { label: 'Patient Management', path: '/admin/patients', icon: <ClipboardList className="w-5 h-5" /> },
       { label: 'Vaccinations', path: '/vaccinations', icon: <Syringe className="w-5 h-5" /> },
       { label: 'Appointments', path: '/appointments', icon: <CalendarDays className="w-5 h-5" /> },
       { label: 'Facilities', path: '/admin/facilities', icon: <Building2 className="w-5 h-5" /> },
