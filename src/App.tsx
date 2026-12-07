@@ -122,9 +122,9 @@ export default function App() {
               <Route path="/reports/:id" element={<ReportDetailPage />} />
               <Route path="/my-vaccinations" element={<MyVaccinationsPage />} />
 
-              {/* Health Worker+ — excluded for Super Admin, who manages no
-                  vaccinations or appointments directly */}
-              <Route path="/vaccinations" element={<ProtectedRoute minRole="health_worker" denyRole="super_admin"><VaccinationManagementPage /></ProtectedRoute>} />
+              {/* Health Worker only — Facility Administrators no longer
+                  manage vaccination records; residents use /my-vaccinations */}
+              <Route path="/vaccinations" element={<ProtectedRoute minRole="health_worker" denyRole={['super_admin', 'admin']}><VaccinationManagementPage /></ProtectedRoute>} />
               <Route path="/appointments" element={<ProtectedRoute minRole="health_worker" denyRole="super_admin"><AppointmentsPage /></ProtectedRoute>} />
               <Route path="/cases" element={<ProtectedRoute minRole="health_worker"><AllReportsPage detailPath="/cases" title="Case Management" /></ProtectedRoute>} />
               <Route path="/cases/:id" element={<ProtectedRoute minRole="health_worker"><ReportDetailPage /></ProtectedRoute>} />
@@ -137,7 +137,7 @@ export default function App() {
               <Route path="/admin/users/new" element={<ProtectedRoute minRole="admin" denyRole="super_admin"><CreateAccountPage /></ProtectedRoute>} />
               <Route path="/admin/facility-registration" element={<ProtectedRoute minRole="admin"><FacilityRegisterPage /></ProtectedRoute>} />
               <Route path="/admin/facilities" element={<ProtectedRoute minRole="admin"><FacilityManagementPage /></ProtectedRoute>} />
-              <Route path="/admin/education" element={<ProtectedRoute minRole="admin"><EducationManagementPage /></ProtectedRoute>} />
+              <Route path="/admin/education" element={<ProtectedRoute minRole="admin" denyRole="admin"><EducationManagementPage /></ProtectedRoute>} />
 
               {/* Super Admin */}
               <Route path="/admin/audit-log" element={<ProtectedRoute minRole="super_admin"><AuditLogPage /></ProtectedRoute>} />

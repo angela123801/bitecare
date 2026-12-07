@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
-import { FACILITY_TYPE_LABELS, REPORT_STATUS_LABELS, REPORT_STATUS_COLORS } from '@/config/constants';
+import { FACILITY_TYPE_LABELS } from '@/config/constants';
 import { formatDate, getErrorMessage, cn } from '@/lib/utils';
-import type { HealthcareFacility, Profile, BiteReport } from '@/types';
+import type { HealthcareFacility, Profile } from '@/types';
 import {
   X, Loader2, MapPin, Clock, Building2, ShieldCheck,
-  ShieldAlert, Info, Stethoscope, ClipboardList, User,
+  ShieldAlert, Info, Stethoscope, User,
 } from 'lucide-react';
 
 interface Props {
@@ -24,14 +24,13 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
 
 /**
  * Read-only drill-down for one approved ABC Center: facility details,
- * approval status, designated administrator, health workers and the
- * patients currently assigned to the center. Strictly view-only — nothing
- * here mutates data, and every query runs under row-level security.
+ * approval status, designated administrator and registered health workers.
+ * Strictly view-only — nothing here mutates data, patient records are never
+ * loaded, and every query runs under row-level security.
  */
 export default function FacilityDetailModal({ facility, onClose }: Props) {
   const [admin, setAdmin] = useState<Profile | null>(null);
   const [workers, setWorkers] = useState<Profile[]>([]);
-  const [patients, setPatients] = useState<BiteReport[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -40,32 +39,24 @@ export default function FacilityDetailModal({ facility, onClose }: Props) {
     async function load() {
       setLoading(true);
       setError('');
-      const [adminRes, workersRes, patientsRes] = await Promise.all([
+      const [adminRes, workersRes] = await Promise.all([
         supabase.from('profiles').select('*').eq('facility_id', facility.id).eq('role', 'admin').maybeSingle(),
         supabase.from('profiles').select('*').eq('facility_id', facility.id).eq('role', 'health_worker').order('full_name'),
-        supabase.from('bite_reports').select('*').eq('assigned_facility_id', facility.id).order('created_at', { ascending: false }).limit(50),
       ]);
       if (cancelled) return;
-      if (adminRes.error || workersRes.error || patientsRes.error) {
-        setError(
-          getErrorMessage(adminRes.error ?? workersRes.error ?? patientsRes.error, 'Unable to load the center details.'),
-        );
+      if (adminRes.error || workersRes.error) {
+        setError(getErrorMessage(adminRes.error ?? workersRes.error, 'Unable to load the center details.'));
         setAdmin(null);
         setWorkers([]);
-        setPatients([]);
       } else {
         setAdmin((adminRes.data as Profile | null) ?? null);
         setWorkers((workersRes.data as Profile[]) ?? []);
-        setPatients((patientsRes.data as BiteReport[]) ?? []);
       }
       setLoading(false);
     }
     load();
     return () => { cancelled = true; };
   }, [facility.id]);
-
-  const workerName = (id: string | null) =>
-    id ? workers.find((w) => w.id === id)?.full_name ?? admin?.full_name ?? '—' : 'Unassigned';
 
   const approvalBadge =
     facility.approval_status === 'approved' ? (
@@ -209,39 +200,6 @@ export default function FacilityDetailModal({ facility, onClose }: Props) {
                         )}
                       >
                         {w.is_active ? 'Active' : 'Inactive'}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
-
-            <section>
-              <h3 className="flex items-center gap-2 text-sm font-semibold text-gray-700 uppercase tracking-wide mb-2">
-                <ClipboardList className="w-4 h-4" /> Assigned patients ({patients.length}
-                {patients.length === 50 ? '+' : ''})
-              </h3>
-              {patients.length === 0 ? (
-                <p className="text-sm text-gray-500 rounded-xl border border-dashed border-gray-200 p-4">
-                  No patients have been assigned to this center yet.
-                </p>
-              ) : (
-                <div className="rounded-xl border border-gray-200 divide-y divide-gray-100">
-                  {patients.map((p) => (
-                    <div key={p.id} className="flex items-start justify-between gap-3 px-4 py-2.5">
-                      <div className="min-w-0">
-                        <p className="text-sm font-medium text-gray-900 truncate">{p.patient_name}</p>
-                        <p className="text-xs text-gray-500 mt-0.5">
-                          Handled by {workerName(p.assigned_worker_id)} · Bitten {formatDate(p.bite_date)}
-                        </p>
-                      </div>
-                      <span
-                        className={cn(
-                          'text-[11px] font-medium px-2 py-0.5 rounded-full whitespace-nowrap flex-shrink-0',
-                          REPORT_STATUS_COLORS[p.status],
-                        )}
-                      >
-                        {REPORT_STATUS_LABELS[p.status]}
                       </span>
                     </div>
                   ))}

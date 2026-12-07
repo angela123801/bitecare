@@ -2,15 +2,16 @@ import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import type { UserRole } from '@/types';
 import { useIsMobile } from '@/lib/useIsMobile';
-import { Loader2, Building2, Clock } from 'lucide-react';
+import { Loader2, Building2 } from 'lucide-react';
 
 interface ProtectedRouteProps {
   children: React.ReactNode;
   minRole?: UserRole;
-  // A role that must never reach this route, whatever its rank. Used for the
-  // report form: the Super Admin oversees bite reports but does not file them,
-  // so the rank-based check would otherwise let the role straight through.
-  denyRole?: UserRole;
+  // A role (or roles) that must never reach this route, whatever its rank.
+  // Used for the report form (the Super Admin oversees bite reports but does
+  // not file them) and for the vaccination screen (workers and residents
+  // only — Facility Administrators no longer manage vaccinations).
+  denyRole?: UserRole | UserRole[];
 }
 
 export function ProtectedRoute({ children, minRole, denyRole }: ProtectedRouteProps) {
@@ -97,7 +98,10 @@ export function ProtectedRoute({ children, minRole, denyRole }: ProtectedRoutePr
     );
   }
 
-  if (denyRole && profile.role === denyRole) {
+  const denied = denyRole !== undefined && (typeof denyRole === 'string'
+    ? profile.role === denyRole
+    : denyRole.includes(profile.role));
+  if (denied) {
     return <Navigate to="/dashboard" replace />;
   }
 

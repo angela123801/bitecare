@@ -1,10 +1,13 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
+import { useAuth } from '@/contexts/AuthContext';
 import type { EducationContent } from '@/types';
 import { getErrorMessage } from '@/lib/utils';
-import { Plus, Loader2, X, Pencil, Trash2, Eye, EyeOff, Inbox } from 'lucide-react';
+import { Plus, Loader2, X, Pencil, Trash2, Eye, EyeOff, Inbox, ShieldCheck } from 'lucide-react';
 
 export default function EducationManagementPage() {
+  const { profile } = useAuth();
+  const isSuperAdmin = profile?.role === 'super_admin';
   const [articles, setArticles] = useState<EducationContent[]>([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
@@ -73,10 +76,19 @@ export default function EducationManagementPage() {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-gray-900">Education Content</h1>
-        <button onClick={() => { setEditing(null); setForm(defaultForm()); setShowForm(true); }} className="btn-primary flex items-center gap-2">
-          <Plus className="w-4 h-4" /> Add Article
-        </button>
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900">Education Content</h1>
+          {!isSuperAdmin && (
+            <p className="text-sm text-gray-500 mt-1 flex items-center gap-1.5">
+              <ShieldCheck className="w-4 h-4" /> Read-only view — articles are managed by the City Health Office.
+            </p>
+          )}
+        </div>
+        {isSuperAdmin && (
+          <button onClick={() => { setEditing(null); setForm(defaultForm()); setShowForm(true); }} className="btn-primary flex items-center gap-2">
+            <Plus className="w-4 h-4" /> Add Article
+          </button>
+        )}
       </div>
 
       {error && !showForm && (
@@ -149,13 +161,17 @@ export default function EducationManagementPage() {
                     </span>
                   </td>
                   <td className="px-4 py-3">
-                    <div className="flex items-center gap-1">
-                      <button onClick={() => openEdit(a)} className="p-1.5 rounded text-gray-400 hover:text-primary-600 hover:bg-primary-50"><Pencil className="w-4 h-4" /></button>
-                      <button onClick={() => togglePublish(a)} className="p-1.5 rounded text-gray-400 hover:text-accent-600 hover:bg-accent-50">
-                        {a.is_published ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                      </button>
-                      <button onClick={() => handleDelete(a.id)} className="p-1.5 rounded text-gray-400 hover:text-danger-600 hover:bg-danger-50"><Trash2 className="w-4 h-4" /></button>
-                    </div>
+                    {isSuperAdmin ? (
+                      <div className="flex items-center gap-1">
+                        <button onClick={() => openEdit(a)} className="p-1.5 rounded text-gray-400 hover:text-primary-600 hover:bg-primary-50"><Pencil className="w-4 h-4" /></button>
+                        <button onClick={() => togglePublish(a)} className="p-1.5 rounded text-gray-400 hover:text-accent-600 hover:bg-accent-50">
+                          {a.is_published ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
+                        <button onClick={() => handleDelete(a.id)} className="p-1.5 rounded text-gray-400 hover:text-danger-600 hover:bg-danger-50"><Trash2 className="w-4 h-4" /></button>
+                      </div>
+                    ) : (
+                      <span className="text-xs text-gray-400">View only</span>
+                    )}
                   </td>
                 </tr>
               ))}

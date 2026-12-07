@@ -5,9 +5,62 @@ import { useAuth } from '@/contexts/AuthContext';
 import { REPORT_STATUS_LABELS, REPORT_STATUS_COLORS, SEVERITY_LABELS, SEVERITY_COLORS, ANIMAL_TYPE_LABELS } from '@/config/constants';
 import { formatDate, getErrorMessage, reportReference } from '@/lib/utils';
 import type { BiteReport, HealthcareFacility } from '@/types';
-import { Search, Loader2, Filter, ChevronLeft, ChevronRight, Inbox, Eye, Building2 } from 'lucide-react';
+import { Search, Loader2, Filter, ChevronLeft, ChevronRight, Inbox, Eye, Building2, MapPin } from 'lucide-react';
+import { cn } from '@/lib/utils';
 
 const PAGE_SIZE = 20;
+
+type BarangayGroup = { barangayId: string | null; name: string; count: number };
+
+/**
+ * Super Admin view: reports grouped by Bacolod City barangay (summary cards
+ * with counts, plus a barangay filter). Counts come from a single grouped
+ * count query over the reports the Super Admin can already see — no sample
+ * data, and barangays with no reports never appear.
+ */
+function useBarangayGroups(active: boolean, facilityFilter: string, statusFilter: string, search: string) {
+  const [groups, setGroups] = useState<BarangayGroup[]>([]);
+
+  useEffect(() => {
+    if (!active) return;
+    let cancelled = false;
+    (async () => {
+      // Distinct barangays for the visible set of reports.
+      let q = supabase.from('bite_reports').select('incident_barangay_id, patient_barangay_id').eq('is_archived', false);
+      if (statusFilter !== 'all' && statusFilter !== 'archived') q = q.eq('status', statusFilter);
+      if (facilityFilter !== 'all') q = q.eq('assigned_facility_id', facilityFilter);
+      if (search) q = q.ilike('patient_name', `%${search}%`);
+      const { data, error: err } = await q.limit(2000);
+      if (cancelled || err) { if (!cancelled) setGroups([]); return; }
+
+      const rows = (data as { incident_barangay_id: string | null; patient_barangay_id: string | null }[]) ?? [];
+      const counts = new Map<string, number>();
+      for (const r of rows) {
+        const key = r.incident_barangay_id ?? r.patient_barangay_id ?? 'none';
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+      }
+      const idList = Array.from(counts.keys()).filter((k) => k !== 'none');
+      const nameById = new Map<string, string>();
+      if (idList.length > 0) {
+        const { data: brgys } = await supabase.from('barangays').select('id, name').in('id', idList);
+        for (const b of (brgys as { id: string; name: string }[]) ?? []) nameById.set(b.id, b.name);
+      }
+      if (cancelled) return;
+      setGroups(
+        Array.from(counts.entries())
+          .map(([barangayId, count]) => ({
+            barangayId: barangayId === 'none' ? null : barangayId,
+            name: barangayId === 'none' ? 'Unspecified location' : nameById.get(barangayId) ?? 'Unknown barangay',
+            count,
+          }))
+          .sort((a, b) => b.count - a.count),
+      );
+    })();
+    return () => { cancelled = true; };
+  }, [active, facilityFilter, statusFilter, search]);
+
+  return groups;
+}
 
 interface AllReportsPageProps {
   /** Base path for a case's detail page, so each role stays within its own route. */
@@ -28,10 +81,11 @@ export default function AllReportsPage({ detailPath = '/admin/reports', title = 
   const [search, setSearch] = useState('');
   const [searchInput, setSearchInput] = useState('');
   const [error, setError] = useState('');
+  const [barangayFilter, setBarangayFilter] = useState<string>('all');
 
   useEffect(() => {
     fetchReports();
-  }, [page, statusFilter, facilityFilter, search]);
+  }, [page, statusFilter, facilityFilter, search, barangayFilter]);
 
   // Super Admin's centralized monitoring filter: every facility, or one
   // facility at a time. Facility Administrators and Health Workers only ever
@@ -68,6 +122,10 @@ export default function AllReportsPage({ detailPath = '/admin/reports', title = 
     }
     if (search) query = query.ilike('patient_name', `%${search}%`);
     if (facilityFilter !== 'all') query = query.eq('assigned_facility_id', facilityFilter);
+    if (barangayFilter !== 'all') {
+      if (barangayFilter === 'none') query = query.or('incident_barangay_id.is.null,patient_barangay_id.is.null');
+      else query = query.or(`incident_barangay_id.eq.${barangayFilter},patient_barangay_id.eq.${barangayFilter}`);
+    }
 
     const { data, count, error: err } = await query;
     if (err) { setError(getErrorMessage(err, 'Unable to load reports.')); setReports([]); setTotal(0); }
@@ -76,6 +134,9 @@ export default function AllReportsPage({ detailPath = '/admin/reports', title = 
   }
 
   const totalPages = Math.ceil(total / PAGE_SIZE);
+  const barangayGroups = useBarangayGroups(isSuperAdmin, facilityFilter, statusFilter, search);
+  const activeBrgyName =
+    barangayFilter === 'all' ? '' : barangayFilter === 'none' ? 'Unspecified location' : barangayGroups.find((g) => g.barangayId === barangayFilter)?.name ?? '';
 
   return (
     <div className="space-y-6">
@@ -97,6 +158,50 @@ export default function AllReportsPage({ detailPath = '/admin/reports', title = 
             </p>
           </div>
         </div>
+      )}
+
+      {isSuperAdmin && barangayGroups.length > 0 && (
+        <div>
+          <h2 className="flex items-center gap-2 text-sm font-semibold text-gray-700 uppercase tracking-wide mb-2">
+            <MapPin className="w-4 h-4" /> Cases by barangay
+          </h2>
+          <div className="flex flex-wrap gap-2">
+            <button
+              onClick={() => { setBarangayFilter('all'); setPage(0); }}
+              className={cn(
+                'px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors',
+                barangayFilter === 'all'
+                  ? 'bg-primary-600 text-white border-primary-600'
+                  : 'bg-white text-gray-600 border-gray-200 hover:border-primary-300',
+              )}
+            >
+              All barangays
+            </button>
+            {barangayGroups.map((g) => (
+              <button
+                key={g.barangayId ?? 'none'}
+                onClick={() => { setBarangayFilter(g.barangayId ?? 'none'); setPage(0); }}
+                className={cn(
+                  'px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors',
+                  barangayFilter === (g.barangayId ?? 'none')
+                    ? 'bg-primary-600 text-white border-primary-600'
+                    : 'bg-white text-gray-600 border-gray-200 hover:border-primary-300',
+                )}
+              >
+                {g.name}
+                <span className={cn('ml-1.5', barangayFilter === (g.barangayId ?? 'none') ? 'text-primary-100' : 'text-primary-600 font-semibold')}>
+                  {g.count}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {isSuperAdmin && barangayFilter !== 'all' && (
+        <p className="text-sm text-gray-500 -mt-2">
+          Showing cases for <span className="font-medium text-gray-700">{activeBrgyName}</span>.
+        </p>
       )}
 
       <div className="flex flex-col sm:flex-row gap-3">

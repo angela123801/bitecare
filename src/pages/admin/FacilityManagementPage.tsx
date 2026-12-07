@@ -73,7 +73,7 @@ function VerificationBadge({ status }: { status: FacilityVerificationStatus }) {
 }
 
 export default function FacilityManagementPage() {
-  const { isRole } = useAuth();
+  const { isRole, profile } = useAuth();
   const isSuperAdmin = isRole('super_admin');
   const [facilities, setFacilities] = useState<HealthcareFacility[]>([]);
   const [barangays, setBarangays] = useState<Barangay[]>([]);
@@ -90,13 +90,15 @@ export default function FacilityManagementPage() {
 
   async function loadFacilities() {
     setLoading(true);
-    // Super Admin reviews approved Animal Bite Centers only; the Facility
-    // Administrator keeps the full management list.
+    // Super Admin reviews approved Animal Bite Centers only. A Facility
+    // Administrator manages exactly their own linked center (row-level
+    // security enforces the same scope server-side).
     let query = supabase
       .from('healthcare_facilities')
       .select('*, barangay:barangays(name)')
       .order('name');
     if (isSuperAdmin) query = query.eq('type', 'animal_bite_center');
+    else if (isRole('admin') && profile?.facility_id) query = query.eq('id', profile.facility_id);
     const { data, error: err } = await query;
     if (err) { setError(getErrorMessage(err, 'Unable to load facilities.')); setFacilities([]); }
     else setFacilities((data as unknown as HealthcareFacility[]) ?? []);
