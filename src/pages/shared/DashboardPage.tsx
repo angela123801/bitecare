@@ -5,6 +5,7 @@ import { supabase } from '@/lib/supabase';
 import { formatRelativeTime, getErrorMessage } from '@/lib/utils';
 import { ROLE_LABELS, REPORT_STATUS_LABELS, REPORT_STATUS_COLORS, SEVERITY_COLORS, ANIMAL_TYPE_LABELS } from '@/config/constants';
 import UpcomingVaccinationSchedules from '@/components/user/UpcomingVaccinationSchedules';
+import BarangayBiteAnalytics from '@/components/admin/BarangayBiteAnalytics';
 import type { BiteReport, UserRole } from '@/types';
 import {
   Loader2,
@@ -171,8 +172,12 @@ export default function DashboardPage() {
             s.weeklyAuditEvents = auditRes.count ?? 0;
           }
 
-          const { data } = await supabase.from('bite_reports').select('*').order('created_at', { ascending: false }).limit(5);
-          if (!cancelled) setReports(data ?? []);
+          // Super Admin's dashboard shows barangay analytics only, so no
+          // recent report rows (patient details) are fetched here.
+          if (role === 'admin') {
+            const { data } = await supabase.from('bite_reports').select('*').order('created_at', { ascending: false }).limit(5);
+            if (!cancelled) setReports(data ?? []);
+          }
         }
 
         if (!cancelled) setStats(s);
@@ -298,8 +303,11 @@ export default function DashboardPage() {
         </div>
       )}
 
-      {/* Recent Reports / Cases — residents no longer see this section */}
-      {role !== 'user' && (
+      {/* Super Admin: barangay analytics replaces the Recent Reports list;
+          other roles keep their recent-cases sections */}
+      {role === 'super_admin' && <BarangayBiteAnalytics />}
+
+      {role !== 'user' && role !== 'super_admin' && (
         <div>
           <div className="flex items-center justify-between mb-3">
             <h2 className="text-lg font-semibold text-gray-900">
