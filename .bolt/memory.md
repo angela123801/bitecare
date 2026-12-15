@@ -16,40 +16,42 @@
 
 - Stack: Vite + React, Tailwind CSS, Lucide React icons; `@/` alias maps to `src/`.
 - Production-grade, distinctive UI; avoid generic dashboard templates and extra UI/icon packages unless unavoidable.
+- All analytics graphs are horizontal bars (no vertical bar charts anywhere in the app): labels left, counts right; long barangay names truncate with tooltips; responsive mobile→desktop.
 - GIS map is a first-class polished component: markers, filtering (incl. per-facility filter), report visualization; public map exposes no patient PII.
 - Responsive for desktop and mobile browsers.
 - Pending facilities see a holding/approval-gate screen; facility-less admins see a "Register your facility" card instead of operational features.
 - Facility Admin Patient Management: centralized case table with All/Unassigned/Assigned tabs + search; assign/reassign dialog limited to active same-facility workers with live patient counts; roster strip (inactive workers crossed out, unselectable); assignment-history viewer; "New intake" marker; pagination.
-- Resident Dashboard: "My Reports"/"Active Cases" stat cards removed; "Upcoming Vaccination Schedules" section with dose label, date, ABC Center, status badge (Scheduled / Due Today / Overdue / Completed / Rescheduled); due-today rows orange, overdue red; rows/"View all" open My Vaccinations; empty state; realtime sync. Report Bite preserved.
-- Super Admin dashboard: Recent Reports section replaced with **Barangay Bite Report Analytics** — horizontal bar for each of Bacolod's 61 barangays (zero-case included) plus a "No barangay set" row; summary cards (total cases for period, most-affected barangay, barangay count / reports missing barangay); reporting period shown in section title. Other roles' Recent sections untouched.
-- Analytics filters: Today / This Week / This Month / This Year / Custom date range; queries re-run on filter change and section listens to live DB changes (new reports appear without reload). Loading spinner, empty state, error banner; responsive mobile→desktop.
-- Super Admin Bite Reports: "Cases by barangay" chip strip — one chip per barangay with live case count, sorted by count; clicking filters the case table; combines with facility/status filters; missing barangay groups under "Unspecified location".
-- Education page: read-only list (no edit controls) for Facility Admins, Workers, and Residents; Super Admin retains article management controls; admins get the public Education page in their menu instead of the management screen.
-- Proper loading, empty, and error states expected on new/changed screens.
+- Resident Dashboard: "Upcoming Vaccination Schedules" section with dose label, date, ABC Center, status badge (Scheduled / Due Today / Overdue / Completed / Rescheduled); due-today rows orange, overdue red; rows/"View all" open My Vaccinations; empty state; realtime sync.
+- Super Admin dashboard: Barangay Bite Report Analytics — horizontal bar per barangay (all 61, zero-case included) plus "No barangay set" row; summary cards; period in section title; exception-safe loader (errors show banner, never infinite spinner), request-sequence guard against stale/duplicate responses; realtime refresh on new/changed reports.
+- Analytics filters: Today / This Week / This Month / This Year / Custom date range; live DB change listening.
+- Super Admin Bite Reports: "Cases by barangay" chip strip with live counts, sorted by count, click filters table; combines with facility/status filters; missing barangay under "Unspecified location".
+- Education page: read-only for Facility Admins, Workers, Residents; Super Admin retains management controls.
+- **No "Notification" entry in any role's sidebar** (desktop menu, mobile slide-out, and mobile bottom bar all share one nav list via `useNavItems`); top-bar bell and unread badge removed. Notification system, SMS, vaccination reminders, and notifications page route remain.
+- Proper loading, empty, and error states expected on all screens; analytics errors surface readable messages.
 
 ## Decisions, constraints & rationale
 
-- **Role model:** Super Admin (City Health Office), Facility Administrator (one per facility), Health Worker (facility-linked), Resident/User. Existing accounts preserved; Admins migrated to Facility Administrator.
-- **Admin account flow:** two-step account+facility registration (SMS-verified account creation from admin login page, then facility registration from dashboard, pending City Health Office approval). Server refuses accounts with existing roles; duplicate emails/mobiles rejected; Staff-ID trigger on staff role. "Create Account" removed from Facility Admin nav.
-- **Facility lifecycle:** self-registration, pending until Super Admin approves/rejects (rejection requires reason); unapproved facilities blocked at UI and DB; public map shows only approved facilities.
-- **Super Admin is READ-ONLY on patient records** (DB-enforced); centralized monitoring dashboard with facility filtering.
-- **Super Admin facility drill-down (ABC Center View Details) shows no patient data:** patient query/listing removed from the details modal. Patient records and their facility assignments untouched.
-- **Super Admin analytics is read-only and privacy-safe:** dashboard query fetches only incident barangay per report (no patient names/contacts/medical details loaded); each report counted once under its recorded incident barangay (not patient's current address); real stored data only, no mock data. The old Recent Reports patient-row fetch was trimmed since rows are no longer displayed.
-- **Patient assignment (server/DB-enforced):** only Facility Administrators of approved facilities assign/reassign; assignment-history trail written server-side; duplicates rejected; first assignment auto-admits facility-less reports; admission only via first assignment; no takeovers. Facility-less intake cases visible to approved-center admins.
+- **Role model:** Super Admin (City Health Office), Facility Administrator (one per facility), Health Worker (facility-linked), Resident/User. Existing accounts preserved.
+- **Admin account flow:** two-step account+facility registration (SMS-verified account creation, then facility registration pending City Health Office approval); duplicate emails/mobiles rejected.
+- **Facility lifecycle:** self-registration, pending Super Admin approval/rejection (rejection requires reason); unapproved facilities blocked at UI and DB; public map shows only approved facilities.
+- **Super Admin is READ-ONLY on patient records** (DB-enforced); facility drill-down shows no patient data.
+- **Analytics privacy-safe:** queries fetch only incident barangay per report; counted once under recorded incident barangay; real data only, no mock values.
+- **Patient assignment (server/DB-enforced):** only Facility Administrators of approved facilities assign/reassign; history written server-side; duplicates rejected; first assignment auto-admits facility-less reports; no takeovers.
 - **Health Workers** see only assigned cases; manage appointments, vaccination schedules, notifications, treatment progress.
-- **Vaccination records** in `vaccination_records` (dose, scheduled date, facility, status); no appointments table — "appointment time" renders as scheduled date (date-only, no time slots). Realtime-synced to resident dashboard.
-- **Vaccinations removed from Facility Administrator dashboard:** nav entry and dashboard components removed; route guards reject Facility Admins (incl. direct URL). Records, schedules, and treatment history untouched.
-- **Facility isolation (DB-enforced):** Facility Administrators load only the center linked to their authenticated Facility ID; admins can update only their own facility row; direct facility insert/delete by admins blocked server-side; other facilities' management rows fail on direct URL/API. Approved centers remain publicly readable (directory/map, no patient data).
-- **Education permissions (DB-enforced):** only Super Admin can add, edit, publish, update, or delete articles; all other roles read published articles; editing controls hidden in UI.
-- **Patient data privacy:** resident schedule fetches use authenticated patient ID; row-level DB policies enforce patient-level access server-side. No mock data.
-- **Notifications:** workers and residents/reporter notified on assign/reassign; treatment records, schedules, appointments preserved across reassignment; audit log entries for assignment/admission.
-- **Security hardening:** closed TRUNCATE grants, forged audit-log writes, client-writable assignment history, client edits to system-owned fields, scoped public facility visibility, locked RPC helpers from signed-out callers, education write restrictions, admin facility-update scoping.
-- Auth: OTP via SMS (Semaphore) only for registration verification, first login, password change/reset; otherwise credential logins; password reset via one-time server-side recovery token.
-- Standing preference: minimal targeted changes, no rebuilds, backward compatible, no mock data, no unnecessary migrations, no record deletion; consistent updates across nav, routes, queries, permissions; enforce RBAC at backend, not just UI.
-- Domain `bitecare.com` registered but serving an unrelated site; `bitecare.pages.dev` not resolving — no live deployment. Assistant has no Cloudflare access; deployment is user-driven.
-- Data snapshot: 61 barangay rows, 18 real patient reports (16 with incident barangay, 2 without); top barangays Banago 3, Alijis 2, Villamonte 2. Known test accounts: Nica and Zareth at Dr. Care Villamonte (facility terminology includes "ABC Center").
-- Preview sandbox "Failed to fetch" errors are network-level, not code defects; new analytics error state surfaces a readable message on recurrence.
+- **Vaccination records** in `vaccination_records` (dose, scheduled date, facility, status); no appointments table — "appointment time" renders as scheduled date (date-only). Realtime-synced to resident dashboard. Vaccinations removed from Facility Admin dashboard (route guards enforced).
+- **Facility isolation (DB-enforced):** admins load/update only their own facility row; direct insert/delete blocked; other facilities' rows fail on direct URL/API.
+- **Education permissions (DB-enforced):** only Super Admin writes articles; all others read published ones.
+- **Patient data privacy:** resident schedule fetches use authenticated patient ID; row-level DB policies enforce access server-side.
+- **Notifications:** workers and residents/reporter notified on assign/reassign; treatment records preserved across reassignment; audit log for assignment/admission. Notification DB records and SMS preserved even though nav entry was removed.
+- **Security hardening:** closed TRUNCATE grants, forged audit-log writes, client-writable assignment history, scoped public facility visibility, locked RPC helpers, admin facility-update scoping.
+- Auth: OTP via SMS (Semaphore) only for registration verification, first login, password change/reset; password reset via one-time server-side recovery token.
+- Standing preference: minimal targeted changes, no rebuilds, backward compatible, no mock data, no unnecessary migrations, no record deletion; enforce RBAC at backend, not just UI.
+- Domain `bitecare.com` registered but serving an unrelated site; `bitecare.pages.dev` not resolving — no live deployment. Deployment is user-driven.
+- Data snapshot: 61 barangay rows, 18 real patient reports (16 with incident barangay, 2 without); top barangays Banago 3, Alijis 2, Villamonte 2.
+- Preview "Failed to fetch" / "Invalid Refresh Token" errors are network/stale-session level, not code defects; analytics loader now catches these and shows an error banner instead of hanging. Build verified passing; browser click-through testing not possible in-session.
 
 ## Open questions & assumptions
 
-- Barangay analytics and previous Supe…
+- Notification navigation removal is UI-only by design; some users may later request an in-app notification view re-entry for Residents.
+- Assumes all analytics surfaces stay horizontal-bar based; if a new chart type is requested, confirm it respects long-label readability.
+- Whether expired-session ("Invalid Refresh Token") states need a friendlier UX beyond a re-login prompt.
