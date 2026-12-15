@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { Outlet } from 'react-router-dom';
 import Sidebar from './Sidebar';
 import TopBar from './TopBar';
@@ -12,9 +12,10 @@ export default function AppLayout() {
   const { user } = useAuth();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [unreadCount, setUnreadCount] = useState(0);
 
-  const fetchUnread = useCallback(async () => {
+  // The notification system itself (records, SMS, reminders, alerts) stays —
+  // only the sidebar/topbar entry points were removed per product decision.
+  const refreshNotifications = useCallback(async () => {
     if (!user) return;
     const { count } = await supabase
       .from('notifications')
@@ -23,14 +24,6 @@ export default function AppLayout() {
       .eq('is_read', false);
     return count ?? 0;
   }, [user]);
-
-  useEffect(() => {
-    let mounted = true;
-    const load = () => fetchUnread().then(c => { if (mounted && c !== undefined) setUnreadCount(c); });
-    load();
-    const interval = setInterval(load, 30000);
-    return () => { mounted = false; clearInterval(interval); };
-  }, [fetchUnread]);
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -43,9 +36,9 @@ export default function AppLayout() {
           collapsed ? 'lg:ml-[68px]' : 'lg:ml-60'
         )}
       >
-        <TopBar onMenuClick={() => setMobileOpen(true)} unreadCount={unreadCount} />
+        <TopBar onMenuClick={() => setMobileOpen(true)} />
         <main className="flex-1 p-4 lg:p-6 pb-mobile-nav lg:pb-6">
-          <Outlet context={{ refreshNotifications: fetchUnread }} />
+          <Outlet context={{ refreshNotifications }} />
         </main>
       </div>
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { supabase } from '@/lib/supabase';
 import { getErrorMessage, cn } from '@/lib/utils';
@@ -81,22 +81,29 @@ export default function BarangayBiteAnalytics() {
   const [customFrom, setCustomFrom] = useState('');
   const [customTo, setCustomTo] = useState('');
   const [barangays, setBarangays] = useState<{ id: string; name: string }[]>([]);
+  const [barangaysError, setBarangaysError] = useState('');
   const [counts, setCounts] = useState<Map<string, number>>(new Map());
   const [unspecified, setUnspecified] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const requestSeq = useRef(0);
 
   const { start, end, label: periodLabel } = rangeFor(period, customFrom, customTo);
 
   useEffect(() => {
     let cancelled = false;
-    supabase.from('barangays').select('id, name').order('name').then(({ data }) => {
-      if (!cancelled) setBarangays((data as { id: string; name: string }[]) ?? []);
+    supabase.from('barangays').select('id, name').order('name').then(({ data, error: err }) => {
+      if (cancelled) return;
+      if (err) setBarangaysError(getErrorMessage(err, 'Unable to load the barangay list.'));
+      else setBarangays((data as { id: string; name: string }[]) ?? []);
     });
     return () => { cancelled = true; };
   }, []);
 
   const loadCounts = useCallback(async () => {
+    // Sequence guard: a slow earlier response must never overwrite the
+    // results of a newer one (stale cached results / duplicate races).
+    const seq = ++requestSeq.current;
     setLoading(true);
     setError('');
     // Barangay ids only — no patient names, contacts or medical details.
@@ -104,8 +111,15 @@ export default function BarangayBiteAnalytics() {
     if (start) query = query.gte('created_at', `${start}T00:00:00.000Z`);
     if (end) query = query.lt('created_at', `${end}T00:00:00.000Z`);
 
-    const { data, error: err } = await query.limit(50000);
-    if (cancelled) return;
+    let data: { incident_barangay_id: string | null }[] | null = null;
+    let err: { message: string } | null = null;
+    try {
+      ({ data, error: err } = await query.limit(50000));
+    } catch (e) {
+      // A network failure must never leave the spinner up forever.
+      err = { message: getErrorMessage(e, 'Network error while loading analytics.') };
+    }
+    if (seq !== requestSeq.current) return;
     if (err) {
       setError(getErrorMessage(err, 'Unable to load bite report analytics.'));
       setCounts(new Map());
@@ -237,11 +251,11 @@ export default function BarangayBiteAnalytics() {
         </div>
       </div>
 
-      {error && (
+      {error || barangaysError ? (
         <div className="p-3 rounded-lg bg-danger-50 border border-danger-200 text-danger-700 text-sm flex items-start gap-2 mb-4">
-          <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" /> {error}
+          <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" /> {error || barangaysError}
         </div>
-      )}
+      ) : null}
 
       {loading ? (
         <div className="flex justify-center py-12">
