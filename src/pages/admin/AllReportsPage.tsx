@@ -3,9 +3,9 @@ import { Link } from 'react-router-dom';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { REPORT_STATUS_LABELS, REPORT_STATUS_COLORS, SEVERITY_LABELS, SEVERITY_COLORS, ANIMAL_TYPE_LABELS } from '@/config/constants';
-import { formatDate, getErrorMessage, reportReference } from '@/lib/utils';
-import type { BiteReport, HealthcareFacility } from '@/types';
-import { Search, Loader2, Filter, ChevronLeft, ChevronRight, Inbox, Eye, Building2, MapPin, Trash2, X, CheckCircle2 } from 'lucide-react';
+import { formatDate, formatDateTime, getErrorMessage, reportReference } from '@/lib/utils';
+import type { BiteReport, HealthcareFacility, Profile } from '@/types';
+import { Search, Loader2, Filter, ChevronLeft, ChevronRight, Inbox, Eye, Building2, MapPin, Archive, ArchiveRestore, X, CheckCircle2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 const PAGE_SIZE = 20;
@@ -27,7 +27,7 @@ function useBarangayGroups(active: boolean, facilityFilter: string, statusFilter
     (async () => {
       // Distinct barangays for the visible set of reports.
       let q = supabase.from('bite_reports').select('incident_barangay_id, patient_barangay_id').eq('is_archived', false);
-      if (statusFilter !== 'all' && statusFilter !== 'archived') q = q.eq('status', statusFilter);
+      if (statusFilter !== 'all') q = q.eq('status', statusFilter);
       if (facilityFilter !== 'all') q = q.eq('assigned_facility_id', facilityFilter);
       if (search) q = q.ilike('patient_name', `%${search}%`);
       const { data, error: err } = await q.limit(2000);
@@ -82,38 +82,52 @@ export default function AllReportsPage({ detailPath = '/admin/reports', title = 
   const [searchInput, setSearchInput] = useState('');
   const [error, setError] = useState('');
   const [barangayFilter, setBarangayFilter] = useState<string>('all');
-  const [deleteTarget, setDeleteTarget] = useState<BiteReport | null>(null);
-  const [deleteReason, setDeleteReason] = useState('');
-  const [deleteNote, setDeleteNote] = useState('');
-  const [deleting, setDeleting] = useState(false);
+  const [view, setView] = useState<'active' | 'archived'>('active');
+  const [archiveTarget, setArchiveTarget] = useState<BiteReport | null>(null);
+  const [archiveNote, setArchiveNote] = useState('');
+  const [archiving, setArchiving] = useState(false);
+  const [restoringId, setRestoringId] = useState<string | null>(null);
+  const [archiverNames, setArchiverNames] = useState<Record<string, string>>({});
 
-  async function submitDelete() {
-    if (!deleteTarget || deleting) return;
-    setDeleting(true);
+  async function confirmArchive() {
+    if (!archiveTarget || archiving) return;
+    setArchiving(true);
     setError('');
-    const { data, error: rpcErr } = await supabase.rpc('super_admin_delete_report', {
-      p_report_id: deleteTarget.id,
-      p_reason: deleteReason.trim(),
+    const { error: rpcErr } = await supabase.rpc('archive_bite_report', {
+      p_report_id: archiveTarget.id,
+      p_archived: true,
     });
     if (rpcErr) {
-      setError(getErrorMessage(rpcErr, 'The report could not be deleted.'));
+      setError(getErrorMessage(rpcErr, 'The report could not be archived.'));
     } else {
-      const summary = data as { patient_name?: string } | null;
-      const paths = (summary?.photo_storage_paths as string[] | null) ?? [];
-      setDeleteNote(
-        `Report for ${summary?.patient_name ?? deleteTarget.patient_name} permanently deleted.` +
-        (paths.length > 0 ? ` ${paths.length} photo file(s) remain in the bite-photos storage bucket and can be removed in the Supabase Dashboard.` : ''),
+      setArchiveNote(
+        `${archiveTarget.patient_name}'s report was moved to Archived Reports. All records, attachments and histories are preserved and it can be restored anytime.`,
       );
-      setDeleteTarget(null);
-      setDeleteReason('');
+      setArchiveTarget(null);
       fetchReports();
     }
-    setDeleting(false);
+    setArchiving(false);
+  }
+
+  async function restoreReport(r: BiteReport) {
+    setRestoringId(r.id);
+    setError('');
+    const { error: rpcErr } = await supabase.rpc('archive_bite_report', {
+      p_report_id: r.id,
+      p_archived: false,
+    });
+    if (rpcErr) {
+      setError(getErrorMessage(rpcErr, 'The report could not be restored.'));
+    } else {
+      setArchiveNote(`${r.patient_name}'s report was restored to the active reports list.`);
+      fetchReports();
+    }
+    setRestoringId(null);
   }
 
   useEffect(() => {
     fetchReports();
-  }, [page, statusFilter, facilityFilter, search, barangayFilter]);
+  }, [page, statusFilter, facilityFilter, search, barangayFilter, view]);
 
   // Super Admin's centralized monitoring filter: every facility, or one
   // facility at a time. Facility Administrators and Health Workers only ever
@@ -141,13 +155,12 @@ export default function AllReportsPage({ detailPath = '/admin/reports', title = 
       .order('created_at', { ascending: false })
       .range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE - 1);
 
-    if (statusFilter === 'archived') query = query.eq('is_archived', true);
-    else if (statusFilter !== 'all') {
-      query = query.eq('status', statusFilter).eq('is_archived', false);
-    } else {
-      // "All" lists the active records; archived ones live in their own filter.
-      query = query.eq('is_archived', false);
-    }
+    // The active list never shows archived rows; the archived view shows
+    // only archived ones. Both are plain database filters — nothing hidden
+    // in the frontend.
+    if (view === 'archived') query = query.eq('is_archived', true);
+    else query = query.eq('is_archived', false);
+    if (statusFilter !== 'all') query = query.eq('status', statusFilter);
     if (search) query = query.ilike('patient_name', `%${search}%`);
     if (facilityFilter !== 'all') query = query.eq('assigned_facility_id', facilityFilter);
     if (barangayFilter !== 'all') {
@@ -158,11 +171,23 @@ export default function AllReportsPage({ detailPath = '/admin/reports', title = 
     const { data, count, error: err } = await query;
     if (err) { setError(getErrorMessage(err, 'Unable to load reports.')); setReports([]); setTotal(0); }
     else { setReports((data as unknown as BiteReport[]) ?? []); setTotal(count ?? 0); }
+
+    // Who archived the visible rows (shown in the archived view).
+    const archiverIds = Array.from(new Set(
+      ((data ?? []) as unknown as { archived_by: string | null }[])
+        .map((r) => r.archived_by).filter((x): x is string => !!x),
+    ));
+    if (archiverIds.length > 0) {
+      const { data: people } = await supabase.from('profiles').select('id, full_name').in('id', archiverIds);
+      setArchiverNames(Object.fromEntries(((people ?? []) as Profile[]).map((p) => [p.id, p.full_name])));
+    } else {
+      setArchiverNames({});
+    }
     setLoading(false);
   }
 
   const totalPages = Math.ceil(total / PAGE_SIZE);
-  const barangayGroups = useBarangayGroups(isSuperAdmin, facilityFilter, statusFilter, search);
+  const barangayGroups = useBarangayGroups(isSuperAdmin && view === 'active', facilityFilter, statusFilter, search);
   const activeBrgyName =
     barangayFilter === 'all' ? '' : barangayFilter === 'none' ? 'Unspecified location' : barangayGroups.find((g) => g.barangayId === barangayFilter)?.name ?? '';
 
@@ -171,18 +196,40 @@ export default function AllReportsPage({ detailPath = '/admin/reports', title = 
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">{title}</h1>
-          <p className="text-sm text-gray-500 mt-1">{total} total reports</p>
+          <p className="text-sm text-gray-500 mt-1">{total} {view === 'active' ? 'active' : 'archived'} reports</p>
         </div>
+        {isSuperAdmin && (
+          <div className="flex gap-2">
+            <button
+              onClick={() => { setView('active'); setPage(0); }}
+              className={cn(
+                'inline-flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-colors',
+                view === 'active' ? 'bg-primary-600 text-white' : 'bg-white border border-gray-200 text-gray-700 hover:bg-gray-50',
+              )}
+            >
+              <Inbox className="w-4 h-4" /> Active Reports
+            </button>
+            <button
+              onClick={() => { setView('archived'); setPage(0); }}
+              className={cn(
+                'inline-flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-colors',
+                view === 'archived' ? 'bg-primary-600 text-white' : 'bg-white border border-gray-200 text-gray-700 hover:bg-gray-50',
+              )}
+            >
+              <Archive className="w-4 h-4" /> Archived Reports
+            </button>
+          </div>
+        )}
       </div>
 
-      {isSuperAdmin && (
+      {isSuperAdmin && view === 'active' && (
         <div className="p-3 rounded-xl bg-primary-50 border border-primary-200 text-primary-800 flex items-start gap-3">
           <Eye className="w-5 h-5 flex-shrink-0 mt-0.5" />
           <div>
             <p className="font-semibold">View-only mode</p>
             <p className="text-sm mt-0.5">
-              You can open, search and review every bite report. Case updates, assignment, status changes and
-              archiving are performed by Admins and Health Workers.
+              You can open, search and review every bite report. Case updates and assignment are performed by Admins and
+              Health Workers. Use Archive to move a report out of the active lists — nothing is ever deleted.
             </p>
           </div>
         </div>
@@ -250,11 +297,10 @@ export default function AllReportsPage({ detailPath = '/admin/reports', title = 
             onChange={(e) => { setStatusFilter(e.target.value); setPage(0); }}
             className="input-field pl-9 pr-8 appearance-none"
           >
-                        <option value="all">All Status</option>
+            <option value="all">All Status</option>
             {Object.entries(REPORT_STATUS_LABELS).map(([k, v]) => (
               <option key={k} value={k}>{v}</option>
             ))}
-            <option value="archived">Archived</option>
           </select>
         </div>
         {isSuperAdmin && (
@@ -276,10 +322,10 @@ export default function AllReportsPage({ detailPath = '/admin/reports', title = 
       {error && (
         <div className="p-3 rounded-lg bg-danger-50 border border-danger-200 text-danger-700 text-sm">{error}</div>
       )}
-      {deleteNote && (
+      {archiveNote && (
         <div className="p-3 rounded-lg bg-success-50 border border-success-200 text-success-700 text-sm flex items-center justify-between gap-3">
-          <span className="flex items-center gap-2"><CheckCircle2 className="w-4 h-4 flex-shrink-0" />{deleteNote}</span>
-          <button onClick={() => setDeleteNote('')} className="text-success-500 hover:text-success-700"><X className="w-4 h-4" /></button>
+          <span className="flex items-center gap-2"><CheckCircle2 className="w-4 h-4 flex-shrink-0" />{archiveNote}</span>
+          <button onClick={() => setArchiveNote('')} className="text-success-500 hover:text-success-700"><X className="w-4 h-4" /></button>
         </div>
       )}
 
@@ -333,8 +379,9 @@ export default function AllReportsPage({ detailPath = '/admin/reports', title = 
                         {REPORT_STATUS_LABELS[r.status]}
                       </span>
                       {r.is_archived && (
-                        <span className="ml-1 inline-flex px-2 py-0.5 rounded-full text-xs font-medium bg-gray-200 text-gray-700">
-                          Archived
+                        <span className="block mt-0.5 text-xs text-gray-400">
+                          Archived{r.archived_at ? ` ${formatDateTime(r.archived_at)}` : ''}
+                          {r.archived_by && archiverNames[r.archived_by] ? ` by ${archiverNames[r.archived_by]}` : ''}
                         </span>
                       )}
                     </td>
@@ -346,14 +393,27 @@ export default function AllReportsPage({ detailPath = '/admin/reports', title = 
                         </span>
                       )}
                     </td>
-                    {isSuperAdmin && (
+                    {isSuperAdmin && view === 'active' && (
                       <td className="px-4 py-3 text-right">
                         <button
-                          onClick={() => { setDeleteTarget(r); setDeleteReason(''); }}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-danger-600 bg-danger-50 hover:bg-danger-100 transition-colors"
-                          title="Permanently delete this report and its linked records"
+                          onClick={() => setArchiveTarget(r)}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-gray-600 bg-gray-100 hover:bg-gray-200 transition-colors"
+                          title="Move this report to the Archived Reports view — nothing is deleted"
                         >
-                          <Trash2 className="w-3.5 h-3.5" /> Delete
+                          <Archive className="w-3.5 h-3.5" /> Archive
+                        </button>
+                      </td>
+                    )}
+                    {isSuperAdmin && view === 'archived' && (
+                      <td className="px-4 py-3 text-right">
+                        <button
+                          onClick={() => restoreReport(r)}
+                          disabled={restoringId === r.id}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-primary-600 bg-primary-50 hover:bg-primary-100 transition-colors disabled:opacity-50"
+                          title="Return this report to the active reports list"
+                        >
+                          {restoringId === r.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ArchiveRestore className="w-3.5 h-3.5" />}
+                          {restoringId === r.id ? 'Restoring…' : 'Restore'}
                         </button>
                       </td>
                     )}
@@ -389,38 +449,30 @@ export default function AllReportsPage({ detailPath = '/admin/reports', title = 
         </div>
       )}
 
-      {/* Super Admin permanent-delete confirmation. The database function
-          re-checks the caller's role, so this dialog only gates the request. */}
-      {deleteTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={() => !deleting && setDeleteTarget(null)}>
+      {/* Super Admin archive confirmation. The database function re-checks
+          the caller's role, so this dialog only gates the request. */}
+      {archiveTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={() => !archiving && setArchiveTarget(null)}>
           <div className="bg-white rounded-xl shadow-xl max-w-md w-full p-6" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-lg bg-danger-50 text-danger-600 flex items-center justify-center flex-shrink-0">
-                <Trash2 className="w-5 h-5" />
+              <div className="w-10 h-10 rounded-lg bg-gray-100 text-gray-600 flex items-center justify-center flex-shrink-0">
+                <Archive className="w-5 h-5" />
               </div>
               <div className="flex-1 min-w-0">
-                <h3 className="text-base font-semibold text-gray-900">Permanently delete this report?</h3>
+                <h3 className="text-base font-semibold text-gray-900">Archive this report?</h3>
                 <p className="text-sm text-gray-500 mt-1">
-                  This removes <span className="font-medium text-gray-700">{deleteTarget.patient_name}</span>'s report
-                  ({reportReference(deleteTarget.id)}) and everything linked to it — vaccination records,
-                  assignments, status history, photos and related notifications. This cannot be undone.
+                  <span className="font-medium text-gray-700">{archiveTarget.patient_name}</span>'s report
+                  ({reportReference(archiveTarget.id)}) moves to the Archived Reports view and out of the active lists
+                  and analytics. Nothing is deleted — all report information, patient records, attachments, treatment
+                  and vaccination history are preserved, and you can restore it anytime.
                 </p>
               </div>
             </div>
-            <label className="block text-sm font-medium text-gray-700 mt-4 mb-1" htmlFor="delete-reason">Reason (recorded in the audit log)</label>
-            <textarea
-              id="delete-reason"
-              value={deleteReason}
-              onChange={(e) => setDeleteReason(e.target.value)}
-              rows={2}
-              placeholder="e.g. beta test data"
-              className="input-field resize-none"
-            />
             <div className="flex justify-end gap-2 mt-5">
-              <button onClick={() => setDeleteTarget(null)} disabled={deleting} className="btn-secondary">Cancel</button>
-              <button onClick={submitDelete} disabled={deleting} className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-danger-600 text-white text-sm font-medium hover:bg-danger-700 transition-colors disabled:opacity-50">
-                {deleting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
-                {deleting ? 'Deleting…' : 'Delete permanently'}
+              <button onClick={() => setArchiveTarget(null)} disabled={archiving} className="btn-secondary">Cancel</button>
+              <button onClick={confirmArchive} disabled={archiving} className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-primary-600 text-white text-sm font-medium hover:bg-primary-700 transition-colors disabled:opacity-50">
+                {archiving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Archive className="w-4 h-4" />}
+                {archiving ? 'Archiving…' : 'Archive report'}
               </button>
             </div>
           </div>

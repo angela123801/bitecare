@@ -137,25 +137,25 @@ export default function DashboardPage() {
 
         if (role === 'health_worker') {
           const [assignedRes, todayVaccRes, overdueRes, myReportsRes] = await Promise.all([
-            supabase.from('bite_reports').select('*', { count: 'exact', head: true }).eq('assigned_worker_id', profile!.id).in('status', ['reported', 'under_investigation', 'treatment_started', 'treatment_ongoing']),
+            supabase.from('bite_reports').select('*', { count: 'exact', head: true }).eq('assigned_worker_id', profile!.id).eq('is_archived', false).in('status', ['reported', 'under_investigation', 'treatment_started', 'treatment_ongoing']),
             supabase.from('vaccination_records').select('*', { count: 'exact', head: true }).eq('scheduled_date', today).eq('status', 'scheduled'),
             supabase.from('vaccination_records').select('*', { count: 'exact', head: true }).eq('status', 'scheduled').lt('scheduled_date', today),
-            supabase.from('bite_reports').select('*', { count: 'exact', head: true }).eq('reporter_id', profile!.id),
+            supabase.from('bite_reports').select('*', { count: 'exact', head: true }).eq('reporter_id', profile!.id).eq('is_archived', false),
           ]);
           s.assignedCases = assignedRes.count ?? 0;
           s.todayVaccinations = todayVaccRes.count ?? 0;
           s.overdueFollowups = overdueRes.count ?? 0;
           s.myReports = myReportsRes.count ?? 0;
 
-          const { data } = await supabase.from('bite_reports').select('*').eq('assigned_worker_id', profile!.id).in('status', ['reported', 'under_investigation', 'treatment_started', 'treatment_ongoing']).order('created_at', { ascending: false }).limit(5);
+          const { data } = await supabase.from('bite_reports').select('*').eq('assigned_worker_id', profile!.id).eq('is_archived', false).in('status', ['reported', 'under_investigation', 'treatment_started', 'treatment_ongoing']).order('created_at', { ascending: false }).limit(5);
           if (!cancelled) setReports(data ?? []);
         }
 
         if (role === 'admin' || role === 'super_admin') {
           const [totalRes, pendingRes, activeRes, usersRes] = await Promise.all([
-            supabase.from('bite_reports').select('*', { count: 'exact', head: true }),
-            supabase.from('bite_reports').select('*', { count: 'exact', head: true }).eq('status', 'reported'),
-            supabase.from('bite_reports').select('*', { count: 'exact', head: true }).in('status', ['reported', 'under_investigation', 'treatment_started', 'treatment_ongoing']),
+            supabase.from('bite_reports').select('*', { count: 'exact', head: true }).eq('is_archived', false),
+            supabase.from('bite_reports').select('*', { count: 'exact', head: true }).eq('is_archived', false).eq('status', 'reported'),
+            supabase.from('bite_reports').select('*', { count: 'exact', head: true }).eq('is_archived', false).in('status', ['reported', 'under_investigation', 'treatment_started', 'treatment_ongoing']),
             supabase.from('profiles').select('*', { count: 'exact', head: true }),
           ]);
           s.totalReports = totalRes.count ?? 0;
@@ -175,7 +175,7 @@ export default function DashboardPage() {
           // Super Admin's dashboard shows barangay analytics only, so no
           // recent report rows (patient details) are fetched here.
           if (role === 'admin') {
-            const { data } = await supabase.from('bite_reports').select('*').order('created_at', { ascending: false }).limit(5);
+            const { data } = await supabase.from('bite_reports').select('*').eq('is_archived', false).order('created_at', { ascending: false }).limit(5);
             if (!cancelled) setReports(data ?? []);
           }
         }

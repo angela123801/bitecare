@@ -108,7 +108,7 @@ export default function BarangayBiteAnalytics() {
     setLoading(true);
     setError('');
     // Barangay ids only — no patient names, contacts or medical details.
-    let query = supabase.from('bite_reports').select('incident_barangay_id');
+    let query = supabase.from('bite_reports').select('incident_barangay_id').eq('is_archived', false);
     if (start) query = query.gte('created_at', `${start}T00:00:00.000Z`);
     if (end) query = query.lt('created_at', `${end}T00:00:00.000Z`);
 
