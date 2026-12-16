@@ -26,7 +26,7 @@
 - Analytics filters: Today / This Week / This Month / This Year / Custom date range; live DB change listening.
 - Super Admin Bite Reports: "Cases by barangay" chip strip with live counts, sorted by count, click filters table; combines with facility/status filters; missing barangay under "Unspecified location".
 - Education page: read-only for Facility Admins, Workers, Residents; Super Admin retains management controls.
-- **No "Notification" entry in any role's sidebar** (desktop menu, mobile slide-out, and mobile bottom bar all share one nav list via `useNavItems`); top-bar bell and unread badge removed. Notification system, SMS, vaccination reminders, and notifications page route remain.
+- **Navigation pattern:** sidebar (desktop, mobile slide-out, mobile bottom bar via shared `useNavItems`) contains no Notification entry. Notification access is a **bell icon in the dashboard header, placed beside the "Install App" button** — consistent across all four role dashboards, with unread badge (count capped at "9+"). Clicking opens the existing notifications page. Unread count refreshes every 30s and updates when screens trigger notification refresh after actions (e.g. assignment). One shared unread-count fetcher serves both the bell and pages that refresh it (duplicates consolidated).
 - Proper loading, empty, and error states expected on all screens; analytics errors surface readable messages.
 
 ## Decisions, constraints & rationale
@@ -42,7 +42,7 @@
 - **Facility isolation (DB-enforced):** admins load/update only their own facility row; direct insert/delete blocked; other facilities' rows fail on direct URL/API.
 - **Education permissions (DB-enforced):** only Super Admin writes articles; all others read published ones.
 - **Patient data privacy:** resident schedule fetches use authenticated patient ID; row-level DB policies enforce access server-side.
-- **Notifications:** workers and residents/reporter notified on assign/reassign; treatment records preserved across reassignment; audit log for assignment/admission. Notification DB records and SMS preserved even though nav entry was removed.
+- **Notifications:** full system restored and available to all four roles. Workers and residents/reporter notified on assign/reassign; treatment records preserved across reassignment; audit log for assignment/admission. Notification DB records, SMS, vaccination reminders, appointment alerts, and role-based notification access unchanged — components and queries reused, never duplicated or mocked. Notification DB records and SMS preserved through the earlier sidebar-removal change.
 - **Security hardening:** closed TRUNCATE grants, forged audit-log writes, client-writable assignment history, scoped public facility visibility, locked RPC helpers, admin facility-update scoping.
 - Auth: OTP via SMS (Semaphore) only for registration verification, first login, password change/reset; password reset via one-time server-side recovery token.
 - Standing preference: minimal targeted changes, no rebuilds, backward compatible, no mock data, no unnecessary migrations, no record deletion; enforce RBAC at backend, not just UI.
@@ -52,6 +52,6 @@
 
 ## Open questions & assumptions
 
-- Notification navigation removal is UI-only by design; some users may later request an in-app notification view re-entry for Residents.
+- Bell icon placement (header, beside Install App) verified via build/lint only; needs a quick per-role visual check on desktop and mobile.
 - Assumes all analytics surfaces stay horizontal-bar based; if a new chart type is requested, confirm it respects long-label readability.
 - Whether expired-session ("Invalid Refresh Token") states need a friendlier UX beyond a re-login prompt.
