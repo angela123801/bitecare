@@ -24,8 +24,9 @@ import MapControlPanel from '@/components/map/MapControlPanel';
 import FacilityDirectoryPanel from '@/components/map/FacilityDirectoryPanel';
 import FacilityCard from '@/components/map/FacilityCard';
 import DirectionsPanel from '@/components/map/DirectionsPanel';
-import { FACILITY_COLORS, SEVERITY_COLORS } from '@/lib/mapColors';
-import type { Severity } from '@/types';
+import {
+  FACILITY_COLORS, FACILITY_GLYPHS, INCIDENT_MARKER_COLOR, LOCATION_MARKER_COLOR, SEVERITY_COLORS,
+} from '@/lib/mapColors';
 import { Loader2, AlertCircle, Menu, X, Building2 } from 'lucide-react';
 
 import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png';
@@ -38,55 +39,59 @@ L.Icon.Default.mergeOptions({
   shadowUrl: markerShadow,
 });
 
-/** The glyph drawn inside each facility marker, per category. */
-const FACILITY_GLYPHS: Record<string, string> = {
-  animal_bite_center: '<path d="M12 3l7 3v5c0 4.2-2.9 7.6-7 8.6C7.9 18.6 5 15.2 5 11V6l7-3z"/>',
-  health_center: '<path d="M12 4v16M4 12h16" stroke="white" stroke-width="2.6" stroke-linecap="round" fill="none"/>',
-  hospital: '<path d="M12 4v16M4 12h16" stroke="white" stroke-width="2.6" stroke-linecap="round" fill="none"/>',
-};
-
+/** Standardized markers: colored pin, white category glyph, white border
+ *  and shadow so overlapping pins stay distinguishable on any map theme. */
 const facilityIconCache: Record<string, L.DivIcon> = {};
 function getFacilityIcon(type: string, selected = false) {
   const key = `${type}:${selected}`;
   if (!facilityIconCache[key]) {
     const color = FACILITY_COLORS[type] || '#6b7280';
-    const size = selected ? 38 : 30;
+    const width = 30;
+    const height = 40;
     const glyph = FACILITY_GLYPHS[type] ?? FACILITY_GLYPHS.hospital;
+    // Pin shape identical to the incident markers, sized in viewBox units
+    // (26x34 pin + shadow tip ≈ 40px tall) so all categories align evenly.
     facilityIconCache[key] = L.divIcon({
       className: '',
-      html: `<div style="width:${size}px;height:${size}px;border-radius:9px;background:${color};border:2.5px solid white;box-shadow:0 2px 8px rgba(0,0,0,0.35);display:flex;align-items:center;justify-content:center;${selected ? 'outline:3px solid ' + color + '55;' : ''}">
-        <svg width="${selected ? 20 : 16}" height="${selected ? 20 : 16}" viewBox="0 0 24 24" fill="white">${glyph}</svg>
+      html: `<div style="transform:translateY(${selected ? -8 : 0}px);transition:transform 150ms ease;filter:drop-shadow(0 2px 3px rgba(0,0,0,0.35));position:relative;">
+        <svg width="${width}" height="${height}" viewBox="0 0 26 38" xmlns="http://www.w3.org/2000/svg">
+          <path d="M13 0C5.8 0 0 5.8 0 13c0 9.7 13 21 13 21s13-11.3 13-21C26 5.8 20.2 0 13 0z" fill="${color}" stroke="#ffffff" stroke-width="2.5"/>
+          <g transform="translate(4.5,4.5) scale(0.72)"><svg width="24" height="24" viewBox="0 0 24 24" fill="#ffffff">${glyph}</svg></g>
+        </svg>
+        ${selected ? '<circle cx="13" cy="37" r="2.5" fill="' + color + '" stroke="#ffffff" stroke-width="1.5"/>' : ''}
       </div>`,
-      iconSize: [size, size],
-      iconAnchor: [size / 2, size / 2],
+      iconSize: [width, height],
+      iconAnchor: [13, selected ? height + 8 : height],
     });
   }
   return facilityIconCache[key];
 }
 
 const reportIconCache: Record<string, L.DivIcon> = {};
-function getReportIcon(severity: Severity) {
-  if (!reportIconCache[severity]) {
-    const color = SEVERITY_COLORS[severity] ?? SEVERITY_COLORS.moderate;
-    reportIconCache[severity] = L.divIcon({
+function getReportIcon() {
+  if (!reportIconCache.standard) {
+    reportIconCache.standard = L.divIcon({
       className: '',
       html: `<svg width="26" height="34" viewBox="0 0 26 34" xmlns="http://www.w3.org/2000/svg">
-        <path d="M13 0C5.8 0 0 5.8 0 13c0 9.7 13 21 13 21s13-11.3 13-21C26 5.8 20.2 0 13 0z" fill="${color}" stroke="#ffffff" stroke-width="2.5"/>
-        <circle cx="13" cy="12.5" r="4.5" fill="#ffffff"/>
+        <path d="M13 0C5.8 0 0 5.8 0 13c0 9.7 13 21 13 21s13-11.3 13-21C26 5.8 20.2 0 13 0z" fill="${INCIDENT_MARKER_COLOR}" stroke="#ffffff" stroke-width="2.5"/>
+        <path d="M13 7.5L18.75 17.5H7.25Z" fill="#ffffff" stroke="#ffffff" stroke-width="1.5" stroke-linejoin="round"/>
       </svg>`,
       iconSize: [26, 34],
       iconAnchor: [13, 34],
       popupAnchor: [0, -30],
     });
   }
-  return reportIconCache[severity];
+  return reportIconCache.standard;
 }
 
+/** Purple navigation arrow for the user's current location. */
 const originIcon = L.divIcon({
   className: '',
-  html: `<div style="width:18px;height:18px;border-radius:50%;background:#2563eb;border:3px solid white;box-shadow:0 0 0 4px rgba(37,99,235,0.25),0 2px 6px rgba(0,0,0,0.3)"></div>`,
-  iconSize: [18, 18],
-  iconAnchor: [9, 9],
+  html: `<div style="width:26px;height:26px;border-radius:50%;background:${LOCATION_MARKER_COLOR};border:2.5px solid white;box-shadow:0 0 0 4px rgba(147,51,234,0.25),0 2px 6px rgba(0,0,0,0.3);display:flex;align-items:center;justify-content:center">
+    <svg width="13" height="13" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><polygon points="3,11 22,2 13,21 11,13" fill="#ffffff"/></svg>
+  </div>`,
+  iconSize: [26, 26],
+  iconAnchor: [13, 13],
 });
 
 /** Hands the Leaflet map instance to the parent for the locate and fit actions. */
@@ -452,7 +457,7 @@ export default function MapPage() {
             <Marker
               key={r.id}
               position={[r.incident_latitude, r.incident_longitude]}
-              icon={getReportIcon(r.severity)}
+              icon={getReportIcon()}
             >
               <Popup>
                 <div className="min-w-[190px]">
