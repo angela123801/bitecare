@@ -12,7 +12,9 @@ export default function HeatmapLayer({ points, visible }: HeatmapLayerProps) {
   const map = useMap();
   const layerRef = useRef<ReturnType<typeof createHeatLayer> | null>(null);
 
-  // Create/destroy the layer as visibility changes.
+  // The plugin reads the map inside a requestAnimationFrame and crashes if
+  // the layer outlives its map instance, so clear it eagerly on unmount
+  // and guard scheduled redraws below.
   useEffect(() => {
     if (!visible) {
       if (layerRef.current) {
@@ -45,6 +47,17 @@ export default function HeatmapLayer({ points, visible }: HeatmapLayerProps) {
       }
     };
   }, [map]);
+
+  // Cancel any redraw the plugin scheduled before the map went away.
+  useEffect(() => {
+    return () => {
+      if (layerRef.current) {
+        layerRef.current.redraw = () => {};
+        layerRef.current._redraw = () => {};
+        layerRef.current._map = null;
+      }
+    };
+  }, []);
 
   return null;
 }

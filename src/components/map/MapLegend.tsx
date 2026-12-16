@@ -62,7 +62,7 @@ export default function MapLegend({ collapsed, onToggle }: MapLegendProps) {
         <div className="flex items-center gap-2 flex-wrap">
           <div className="flex items-center gap-2">
             {(Object.keys(SEVERITY_COLORS) as Severity[]).map((s) => (
-              <LegendPin key={s} color={SEVERITY_COLORS[s]} glyph='<path d="M13 7.5L18.75 17.5H7.25Z" fill="#ffffff" stroke="#ffffff" stroke-width="1.5" stroke-linejoin="round"/>' shape="incident" />
+              <LegendPin key={s} color={SEVERITY_COLORS[s]} shape="incident" />
             ))}
           </div>
           <span className="text-xs text-gray-700">Animal bite incident report (colored by severity)</span>

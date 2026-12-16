@@ -80,7 +80,6 @@ function getReportIcon(severity: Severity) {
       className: '',
       html: `<svg width="26" height="34" viewBox="0 0 26 34" xmlns="http://www.w3.org/2000/svg">
         <path d="M13 0C5.8 0 0 5.8 0 13c0 9.7 13 21 13 21s13-11.3 13-21C26 5.8 20.2 0 13 0z" fill="${color}" stroke="#ffffff" stroke-width="2.5"/>
-        <path d="M13 7.5L18.75 17.5H7.25Z" fill="#ffffff" stroke="#ffffff" stroke-width="1.5" stroke-linejoin="round"/>
       </svg>`,
       iconSize: [26, 34],
       iconAnchor: [13, 34],
