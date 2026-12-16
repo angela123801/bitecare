@@ -12,13 +12,16 @@ export default function HeatmapLayer({ points, visible }: HeatmapLayerProps) {
   const map = useMap();
   const layerRef = useRef<ReturnType<typeof createHeatLayer> | null>(null);
 
-  // The plugin reads the map inside a requestAnimationFrame and crashes if
-  // the layer outlives its map instance, so clear it eagerly on unmount
-  // and guard scheduled redraws below.
   useEffect(() => {
     if (!visible) {
       if (layerRef.current) {
-        map.removeLayer(layerRef.current);
+        const layer = layerRef.current;
+        const internals = layer as unknown as { _frame: number | null };
+        if (internals._frame !== null) {
+          window.cancelAnimationFrame(internals._frame);
+          internals._frame = null;
+        }
+        map.removeLayer(layer);
         layerRef.current = null;
       }
       return;
@@ -38,26 +41,20 @@ export default function HeatmapLayer({ points, visible }: HeatmapLayerProps) {
     }
   }, [map, visible, points]);
 
-  // Clean up if the map unmounts while the layer is attached.
   useEffect(() => {
     return () => {
       if (layerRef.current) {
-        map.removeLayer(layerRef.current);
+        const layer = layerRef.current;
+        const internals = layer as unknown as { _frame: number | null };
+        if (internals._frame !== null) {
+          window.cancelAnimationFrame(internals._frame);
+          internals._frame = null;
+        }
+        map.removeLayer(layer);
         layerRef.current = null;
       }
     };
   }, [map]);
-
-  // Cancel any redraw the plugin scheduled before the map went away.
-  useEffect(() => {
-    return () => {
-      if (layerRef.current) {
-        layerRef.current.redraw = () => {};
-        layerRef.current._redraw = () => {};
-        layerRef.current._map = null;
-      }
-    };
-  }, []);
 
   return null;
 }

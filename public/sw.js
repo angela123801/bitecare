@@ -16,7 +16,7 @@
  *
  * Bump CACHE_NAME when the precache list changes.
  */
-const CACHE_NAME = 'bitecare-v3';
+const CACHE_NAME = 'bitecare-v4';
 
 /*
  * Only assets that are needed offline and are unlikely to change are
@@ -27,6 +27,7 @@ const PRECACHE = [
   '/',
   '/manifest.webmanifest',
   '/logo.png',
+  '/favicon.ico',
   '/background.webp',
   '/icons/icon-192.png',
   '/icons/icon-512.png',

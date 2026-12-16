@@ -102,8 +102,7 @@ export default function AuditLogPage() {
                     </td>
                     <td className="px-4 py-3 text-gray-600">{l.entity_type.replace(/_/g, ' ')}</td>
                     <td className="px-4 py-3 text-gray-500 text-xs">
-                      {(l as unknown as { actor: { role: string } | null }).actor ?
-                        BENEFICIARY_LABELS[(l as unknown as { actor: { role: string } | null }).actor.role] ?? '-' : '-'}
+                      {BENEFICIARY_LABELS[(l as unknown as { actor: { role: string } | null }).actor?.role ?? ''] ?? '-'}
                     </td>
                   </tr>
                 ))}
