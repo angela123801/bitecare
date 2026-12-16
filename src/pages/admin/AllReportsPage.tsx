@@ -13,51 +13,49 @@ const PAGE_SIZE = 20;
 type BarangayGroup = { barangayId: string | null; name: string; count: number };
 
 /**
- * Super Admin view: reports grouped by Bacolod City barangay (summary cards
- * with counts, plus a barangay filter). Counts come from a single grouped
- * count query over the reports the Super Admin can already see — no sample
- * data, and barangays with no reports never appear.
+ * Super Admin view: active reports grouped by the Bacolod barangay directory.
+ * Barangays with no recorded reports are omitted from the selector.
  */
-function useBarangayGroups(active: boolean, facilityFilter: string, statusFilter: string, search: string) {
+function useBarangayGroups(active: boolean) {
   const [groups, setGroups] = useState<BarangayGroup[]>([]);
 
   useEffect(() => {
     if (!active) return;
     let cancelled = false;
     (async () => {
-      // Distinct barangays for the visible set of reports.
-      let q = supabase.from('bite_reports').select('incident_barangay_id, patient_barangay_id').eq('is_archived', false);
-      if (statusFilter !== 'all') q = q.eq('status', statusFilter);
-      if (facilityFilter !== 'all') q = q.eq('assigned_facility_id', facilityFilter);
-      if (search) q = q.ilike('patient_name', `%${search}%`);
-      const { data, error: err } = await q.limit(2000);
-      if (cancelled || err) { if (!cancelled) setGroups([]); return; }
-
-      const rows = (data as { incident_barangay_id: string | null; patient_barangay_id: string | null }[]) ?? [];
-      const counts = new Map<string, number>();
-      for (const r of rows) {
-        const key = r.incident_barangay_id ?? r.patient_barangay_id ?? 'none';
-        counts.set(key, (counts.get(key) ?? 0) + 1);
-      }
-      const idList = Array.from(counts.keys()).filter((k) => k !== 'none');
-      const nameById = new Map<string, string>();
-      if (idList.length > 0) {
-        const { data: brgys } = await supabase.from('barangays').select('id, name').in('id', idList);
-        for (const b of (brgys as { id: string; name: string }[]) ?? []) nameById.set(b.id, b.name);
-      }
+      const [{ data: reportRows, error: reportsError }, { data: barangayRows, error: barangaysError }] = await Promise.all([
+        supabase
+          .from('bite_reports')
+          .select('incident_barangay_id')
+          .eq('is_archived', false)
+          .range(0, 9999),
+        supabase.from('barangays').select('id, name').order('name'),
+      ]);
       if (cancelled) return;
+      if (reportsError || barangaysError) {
+        setGroups([]);
+        return;
+      }
+
+      const nameById = new Map(
+        ((barangayRows as { id: string; name: string }[]) ?? []).map((b) => [b.id, b.name]),
+      );
+      const counts = new Map<string, number>();
+      for (const report of (reportRows as { incident_barangay_id: string | null }[]) ?? []) {
+        const barangayId = report.incident_barangay_id;
+        if (barangayId && nameById.has(barangayId)) {
+          counts.set(barangayId, (counts.get(barangayId) ?? 0) + 1);
+        }
+      }
+
       setGroups(
         Array.from(counts.entries())
-          .map(([barangayId, count]) => ({
-            barangayId: barangayId === 'none' ? null : barangayId,
-            name: barangayId === 'none' ? 'Unspecified location' : nameById.get(barangayId) ?? 'Unknown barangay',
-            count,
-          }))
-          .sort((a, b) => b.count - a.count),
+          .map(([barangayId, count]) => ({ barangayId, name: nameById.get(barangayId) as string, count }))
+          .sort((a, b) => a.name.localeCompare(b.name)),
       );
     })();
     return () => { cancelled = true; };
-  }, [active, facilityFilter, statusFilter, search]);
+  }, [active]);
 
   return groups;
 }
@@ -163,10 +161,7 @@ export default function AllReportsPage({ detailPath = '/admin/reports', title = 
     if (statusFilter !== 'all') query = query.eq('status', statusFilter);
     if (search) query = query.ilike('patient_name', `%${search}%`);
     if (facilityFilter !== 'all') query = query.eq('assigned_facility_id', facilityFilter);
-    if (barangayFilter !== 'all') {
-      if (barangayFilter === 'none') query = query.or('incident_barangay_id.is.null,patient_barangay_id.is.null');
-      else query = query.or(`incident_barangay_id.eq.${barangayFilter},patient_barangay_id.eq.${barangayFilter}`);
-    }
+    if (barangayFilter !== 'all') query = query.eq('incident_barangay_id', barangayFilter);
 
     const { data, count, error: err } = await query;
     if (err) { setError(getErrorMessage(err, 'Unable to load reports.')); setReports([]); setTotal(0); }
@@ -187,9 +182,9 @@ export default function AllReportsPage({ detailPath = '/admin/reports', title = 
   }
 
   const totalPages = Math.ceil(total / PAGE_SIZE);
-  const barangayGroups = useBarangayGroups(isSuperAdmin && view === 'active', facilityFilter, statusFilter, search);
+  const barangayGroups = useBarangayGroups(isSuperAdmin && view === 'active');
   const activeBrgyName =
-    barangayFilter === 'all' ? '' : barangayFilter === 'none' ? 'Unspecified location' : barangayGroups.find((g) => g.barangayId === barangayFilter)?.name ?? '';
+    barangayFilter === 'all' ? '' : barangayGroups.find((g) => g.barangayId === barangayFilter)?.name ?? '';
 
   return (
     <div className="space-y-6">
@@ -240,35 +235,21 @@ export default function AllReportsPage({ detailPath = '/admin/reports', title = 
           <h2 className="flex items-center gap-2 text-sm font-semibold text-gray-700 uppercase tracking-wide mb-2">
             <MapPin className="w-4 h-4" /> Cases by barangay
           </h2>
-          <div className="flex flex-wrap gap-2">
-            <button
-              onClick={() => { setBarangayFilter('all'); setPage(0); }}
-              className={cn(
-                'px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors',
-                barangayFilter === 'all'
-                  ? 'bg-primary-600 text-white border-primary-600'
-                  : 'bg-white text-gray-600 border-gray-200 hover:border-primary-300',
-              )}
+          <div className="relative max-w-md">
+            <select
+              value={barangayFilter}
+              onChange={(e) => { setBarangayFilter(e.target.value); setPage(0); }}
+              className="input-field w-full pr-8 appearance-none"
+              aria-label="Select barangay"
             >
-              All barangays
-            </button>
-            {barangayGroups.map((g) => (
-              <button
-                key={g.barangayId ?? 'none'}
-                onClick={() => { setBarangayFilter(g.barangayId ?? 'none'); setPage(0); }}
-                className={cn(
-                  'px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors',
-                  barangayFilter === (g.barangayId ?? 'none')
-                    ? 'bg-primary-600 text-white border-primary-600'
-                    : 'bg-white text-gray-600 border-gray-200 hover:border-primary-300',
-                )}
-              >
-                {g.name}
-                <span className={cn('ml-1.5', barangayFilter === (g.barangayId ?? 'none') ? 'text-primary-100' : 'text-primary-600 font-semibold')}>
-                  {g.count}
-                </span>
-              </button>
-            ))}
+              <option value="all">All barangays</option>
+              {barangayGroups.map((g) => (
+                <option key={g.barangayId} value={g.barangayId ?? ''}>
+                  {g.name} ({g.count} {g.count === 1 ? 'case' : 'cases'})
+                </option>
+              ))}
+            </select>
+            <ChevronRight className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 rotate-90 w-4 h-4 text-gray-400" />
           </div>
         </div>
       )}
@@ -336,7 +317,20 @@ export default function AllReportsPage({ detailPath = '/admin/reports', title = 
       ) : reports.length === 0 ? (
         <div className="text-center py-12">
           <Inbox className="w-12 h-12 text-gray-300 mx-auto mb-3" />
-          <p className="text-gray-500">No reports found</p>
+          <p className="text-gray-500">
+            {isSuperAdmin && barangayFilter !== 'all'
+              ? `No bite cases found for ${activeBrgyName}.`
+              : 'No reports found'}
+          </p>
+          {isSuperAdmin && barangayFilter !== 'all' && (
+            <button
+              type="button"
+              onClick={() => { setBarangayFilter('all'); setPage(0); }}
+              className="mt-2 text-sm font-medium text-primary-600 hover:text-primary-700"
+            >
+              View all barangays
+            </button>
+          )}
         </div>
       ) : (
         <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
