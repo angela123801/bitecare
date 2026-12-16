@@ -3248,5 +3248,22 @@
       "bucket": "bite-photos",
       "path": "8a0baaff-0007-4874-9ddc-432cb403765c/495a7d3b-201b-413b-b6a0-2e90a5ee179a/7b4092b2-610b-4d22-bff1-bc35cea3bd91.jpg"
     }
-  ]
+  ],
+  "post_cleanup_deletions": {
+    "deleted_at": "2026-12-16",
+    "account_recovery_requests": [
+      {
+        "id": "4bf1e960-102e-4631-a14a-4cdf46b8f600",
+        "display_name": "Rolly Jim Celeste",
+        "status": "pending_verification"
+      }
+    ],
+    "notifications_dangling_refs": [
+      "00302467-5635-4566-9755-9149d5087c45",
+      "ec0df84b-018b-442e-a680-300c26261f51",
+      "800b055a-4389-458a-af7d-e675b25c18cd",
+      "e65241bd-425c-4f95-b555-410f45dc8612"
+    ],
+    "note": "Deleted in second-pass cleanup on user confirmation. Both rows were captured in the main snapshot above."
+  }
 }
