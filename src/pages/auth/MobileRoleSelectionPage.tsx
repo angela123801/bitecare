@@ -20,7 +20,7 @@ export default function MobileRoleSelectionPage() {
     <div
       className="min-h-screen flex flex-col items-center justify-center p-4 relative"
       style={{
-        backgroundImage: 'url(/background.webp)',
+        backgroundImage: 'url(/ABC_Animal_Care_Badge.png)',
         backgroundSize: 'cover',
         backgroundPosition: 'center',
         backgroundRepeat: 'no-repeat',
