@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { supabase } from '@/lib/supabase';
 import { getErrorMessage, cn } from '@/lib/utils';
+import VerticalColumnChart from '@/components/shared/VerticalColumnChart';
 import {
   Loader2, BarChart3, CalendarDays, TrendingUp, Inbox, AlertTriangle, ChevronRight,
 } from 'lucide-react';
@@ -162,7 +163,6 @@ export default function BarangayBiteAnalytics() {
 
   const total = counts.size >= 0 ? rows.reduce((sum, r) => sum + r.count, 0) + unspecified : 0;
   const top = rows.reduce<BarangayCount | null>((best, r) => (r.count > 0 && (!best || r.count > best.count) ? r : best), null);
-  const max = rows.reduce((m, r) => Math.max(m, r.count), 0);
 
   return (
     <div>
@@ -271,36 +271,18 @@ export default function BarangayBiteAnalytics() {
         </div>
       ) : (
         <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 sm:p-5">
-          <div className="space-y-1.5">
-            {rows.map((r) => (
-              <div key={r.id} className="flex items-center gap-3">
-                <span className="w-28 sm:w-40 text-xs text-gray-600 text-right truncate flex-shrink-0" title={r.name}>
-                  {r.name}
-                </span>
-                <div className="flex-1 h-6 rounded-md bg-gray-100 overflow-hidden">
-                  <div
-                    className={cn('h-full rounded-md transition-all duration-500', r.count > 0 ? 'bg-primary-500' : '')}
-                    style={{ width: `${max > 0 && r.count > 0 ? Math.max((r.count / max) * 100, 3) : 0}%` }}
-                  />
-                </div>
-                <span className={cn('w-10 text-xs text-right flex-shrink-0', r.count > 0 ? 'font-semibold text-gray-900' : 'text-gray-300')}>
-                  {r.count}
-                </span>
-              </div>
-            ))}
-            {unspecified > 0 && (
-              <div className="flex items-center gap-3 pt-1 border-t border-gray-100 mt-2">
-                <span className="w-28 sm:w-40 text-xs text-gray-400 text-right truncate flex-shrink-0">No barangay set</span>
-                <div className="flex-1 h-6 rounded-md bg-gray-100 overflow-hidden">
-                  <div
-                    className="h-full rounded-md bg-gray-300 transition-all duration-500"
-                    style={{ width: `${max > 0 ? Math.max((unspecified / max) * 100, 3) : 0}%` }}
-                  />
-                </div>
-                <span className="w-10 text-xs text-right font-semibold text-gray-500 flex-shrink-0">{unspecified}</span>
-              </div>
-            )}
-          </div>
+          {/* Vertical column per barangay, in the barangays table's
+              alphabetical order; the no-barangay bucket appends last. */}
+          <VerticalColumnChart
+            data={[
+              ...rows.map((r) => ({ label: r.name, value: r.count })),
+              ...(unspecified > 0
+                ? [{ label: 'No barangay set', value: unspecified, color: '#9ca3af' }]
+                : []),
+            ]}
+            color="#dc2626"
+            height={260}
+          />
           <p className="flex items-center gap-1.5 text-xs text-gray-400 mt-3">
             <CalendarDays className="w-3.5 h-3.5" />
             Counts use each report's recorded incident barangay. Patient names and contact details are never shown here.

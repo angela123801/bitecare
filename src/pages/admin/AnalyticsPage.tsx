@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
 import { ANIMAL_TYPE_LABELS, SEVERITY_LABELS } from '@/config/constants';
+import VerticalColumnChart from '@/components/shared/VerticalColumnChart';
 import { Loader2, FileText, Users, Building2, TrendingUp } from 'lucide-react';
 
 interface Stats {
@@ -89,8 +90,6 @@ export default function AnalyticsPage() {
   if (error) return <div className="text-center py-12"><p className="text-danger-600">{error}</p></div>;
   if (!stats) return null;
 
-  const maxBarangay = Math.max(...stats.byBarangay.map(b => b.count), 1);
-
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-bold text-gray-900">Analytics</h1>
@@ -105,36 +104,26 @@ export default function AnalyticsPage() {
       <div className="grid lg:grid-cols-2 gap-6">
         <div className="card p-5">
           <h3 className="font-semibold text-gray-900 mb-4">By Severity</h3>
-          <div className="space-y-3">
-            {Object.entries(stats.bySeverity).map(([key, val]) => (
-              <div key={key}>
-                <div className="flex justify-between text-sm mb-1">
-                  <span className="text-gray-600">{SEVERITY_LABELS[key as keyof typeof SEVERITY_LABELS] ?? key}</span>
-                  <span className="font-medium">{val}</span>
-                </div>
-                <div className="h-2 bg-gray-100 rounded-full overflow-hidden">
-                  <div className="h-full bg-primary-500 rounded-full transition-all" style={{ width: `${stats.totalReports > 0 ? (val / stats.totalReports) * 100 : 0}%` }} />
-                </div>
-              </div>
-            ))}
-          </div>
+          <VerticalColumnChart
+            data={(Object.entries(stats.bySeverity) as [string, number][]).map(([key, val]) => ({
+              label: SEVERITY_LABELS[key as keyof typeof SEVERITY_LABELS] ?? key,
+              value: val,
+            }))}
+            color="#dc2626"
+            height={180}
+          />
         </div>
 
         <div className="card p-5">
           <h3 className="font-semibold text-gray-900 mb-4">By Animal Type</h3>
-          <div className="space-y-3">
-            {Object.entries(stats.byAnimal).map(([key, val]) => (
-              <div key={key}>
-                <div className="flex justify-between text-sm mb-1">
-                  <span className="text-gray-600">{ANIMAL_TYPE_LABELS[key as keyof typeof ANIMAL_TYPE_LABELS] ?? key}</span>
-                  <span className="font-medium">{val}</span>
-                </div>
-                <div className="h-2 bg-gray-100 rounded-full overflow-hidden">
-                  <div className="h-full bg-accent-500 rounded-full transition-all" style={{ width: `${stats.totalReports > 0 ? (val / stats.totalReports) * 100 : 0}%` }} />
-                </div>
-              </div>
-            ))}
-          </div>
+          <VerticalColumnChart
+            data={(Object.entries(stats.byAnimal) as [string, number][]).map(([key, val]) => ({
+              label: ANIMAL_TYPE_LABELS[key as keyof typeof ANIMAL_TYPE_LABELS] ?? key,
+              value: val,
+            }))}
+            color="#525252"
+            height={180}
+          />
         </div>
 
         <div className="card p-5">
@@ -142,19 +131,11 @@ export default function AnalyticsPage() {
           {stats.byBarangay.length === 0 ? (
             <p className="text-sm text-gray-500">No location data yet</p>
           ) : (
-            <div className="space-y-3">
-              {stats.byBarangay.map(b => (
-                <div key={b.name}>
-                  <div className="flex justify-between text-sm mb-1">
-                    <span className="text-gray-600 truncate">{b.name}</span>
-                    <span className="font-medium">{b.count}</span>
-                  </div>
-                  <div className="h-2 bg-gray-100 rounded-full overflow-hidden">
-                    <div className="h-full bg-warning-500 rounded-full" style={{ width: `${(b.count / maxBarangay) * 100}%` }} />
-                  </div>
-                </div>
-              ))}
-            </div>
+            <VerticalColumnChart
+              data={stats.byBarangay.map((b) => ({ label: b.name, value: b.count }))}
+              color="#f97316"
+              height={180}
+            />
           )}
         </div>
 
