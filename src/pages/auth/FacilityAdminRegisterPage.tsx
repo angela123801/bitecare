@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { supabase } from '@/lib/supabase';
 import { getErrorMessage, normalizePhMobile, isValidPhMobile } from '@/lib/utils';
+import { composeFullName, type NameParts } from '@/lib/nameParts';
+import NameFields from '@/components/shared/NameFields';
 import {
   Eye, EyeOff, Loader2, AlertCircle, CheckCircle2, Building2, Phone, Mail, Lock, ShieldCheck,
 } from 'lucide-react';
@@ -30,7 +32,7 @@ export default function FacilityAdminRegisterPage() {
 
   const [step, setStep] = useState<Step>('form');
   const [form, setForm] = useState({
-    fullName: '',
+    name: { firstName: '', middleName: '', lastName: '', suffixName: '' } as NameParts,
     phone: '',
     email: '',
     password: '',
@@ -70,7 +72,7 @@ export default function FacilityAdminRegisterPage() {
     if (loading) return;
     setError('');
 
-    if (!form.fullName.trim()) { setError('Your full name is required'); return; }
+    if (!form.name.firstName.trim() || !form.name.lastName.trim()) { setError('First name and last name are required'); return; }
     const email = form.email.trim();
     if (!email) { setError('An email address is required'); return; }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
@@ -88,17 +90,18 @@ export default function FacilityAdminRegisterPage() {
 
     setLoading(true);
     try {
+      const composedName = composeFullName(form.name);
       const { error: signUpError } = await supabase.auth.signUp({
         email,
         password: form.password,
-        options: { data: { full_name: form.fullName.trim() } },
+        options: { data: { full_name: composedName } },
       });
       if (signUpError) throw signUpError;
 
       // Turns the fresh account into a Facility Administrator account. No
       // facility is created here — that happens after first sign-in.
       const { error: rpcError } = await supabase.rpc('claim_facility_admin_role', {
-        p_full_name: form.fullName.trim(),
+        p_full_name: composedName,
         p_phone: normalizedPhone,
       });
       if (rpcError) throw rpcError;
@@ -202,10 +205,7 @@ export default function FacilityAdminRegisterPage() {
               )}
 
               <form onSubmit={handleSubmit} className="space-y-4">
-                <div>
-                  <label htmlFor="fullName" className="block text-sm font-medium text-gray-700 mb-1">Your full name <span className="text-primary-600">*</span></label>
-                  <input id="fullName" value={form.fullName} onChange={set('fullName')} className="input-field" placeholder="Juan Dela Cruz" required />
-                </div>
+                <NameFields value={form.name} onChange={(name) => setForm((f) => ({ ...f, name }))} autoComplete />
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>

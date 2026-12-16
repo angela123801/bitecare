@@ -2,6 +2,8 @@ import { useState, useRef, useEffect } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { uploadAvatar, getSignedUrl } from '@/lib/storage';
 import { formatDate, getInitials, cn, getErrorMessage } from '@/lib/utils';
+import { splitFullName, composeFullName, type NameParts } from '@/lib/nameParts';
+import NameFields from '@/components/shared/NameFields';
 import { ROLE_LABELS } from '@/config/constants';
 import OtpPanel from '@/components/auth/OtpPanel';
 import { sendOtp, verifyOtp, otpDeliveryMessage, OtpError, type OtpChannel, type OtpChannelOption } from '@/lib/otp';
@@ -36,7 +38,7 @@ export default function ProfilePage() {
   const [success, setSuccess] = useState('');
   const [avatarUrl, setAvatarUrl] = useState('');
   const [form, setForm] = useState({
-    full_name: '',
+    name: { firstName: '', middleName: '', lastName: '', suffixName: '' } as NameParts,
     phone: '',
     address: '',
     city: '',
@@ -87,7 +89,7 @@ export default function ProfilePage() {
 
   const startEditing = () => {
     setForm({
-      full_name: profile.full_name || '',
+      name: splitFullName(profile.full_name),
       phone: profile.phone || '',
       address: profile.address || '',
       city: profile.city || '',
@@ -104,7 +106,13 @@ export default function ProfilePage() {
   };
 
   const saveFields = async (values: typeof form) => {
-    await updateProfile({ ...values, date_of_birth: values.date_of_birth || null });
+    await updateProfile({
+      full_name: composeFullName(values.name),
+      phone: values.phone,
+      address: values.address,
+      city: values.city,
+      date_of_birth: values.date_of_birth || null,
+    });
     setEditing(false);
     setSuccess('Profile updated successfully');
     setTimeout(() => setSuccess(''), 3000);
@@ -112,8 +120,8 @@ export default function ProfilePage() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.full_name.trim()) {
-      setError('Full name is required');
+    if (!form.name.firstName.trim() || !form.name.lastName.trim()) {
+      setError('First name and last name are required');
       return;
     }
 
@@ -187,7 +195,7 @@ export default function ProfilePage() {
       // edited fields only, so the new phone number is not overwritten.
       await verifyOtp({ purpose: 'contact_change', otp: code });
       await updateProfile({
-        full_name: pendingForm.full_name,
+        full_name: composeFullName(pendingForm.name),
         address: pendingForm.address,
         city: pendingForm.city,
         date_of_birth: pendingForm.date_of_birth || null,
@@ -344,9 +352,8 @@ export default function ProfilePage() {
           <form onSubmit={handleSave} className="space-y-4">
             <h3 className="font-semibold text-gray-900 mb-2">Edit Profile</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Full Name *</label>
-                <input className={fieldClass} value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} />
+              <div className="sm:col-span-2">
+                <NameFields value={form.name} onChange={(name) => setForm({ ...form, name })} />
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Phone</label>

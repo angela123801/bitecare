@@ -3,10 +3,12 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { ROLE_LABELS } from '@/config/constants';
 import { createAccount, rolesForCreator, ROLE_OPTIONS, type CreateAccountResult } from '@/lib/accounts';
+import { composeFullName, type NameParts } from '@/lib/nameParts';
+import NameFields from '@/components/shared/NameFields';
 import type { UserRole } from '@/types';
 import OtpVerificationModal from '@/components/admin/OtpVerificationModal';
 import {
-  UserPlus, Loader2, AlertCircle, CheckCircle2, ShieldCheck, Mail, Phone, User as UserIcon, ShieldAlert,
+  UserPlus, Loader2, AlertCircle, CheckCircle2, ShieldCheck, Mail, Phone, ShieldAlert,
   Lock, Eye, EyeOff,
 } from 'lucide-react';
 
@@ -18,7 +20,7 @@ export default function CreateAccountPage() {
   const isSuperAdmin = profile?.role === 'super_admin';
 
   const [form, setForm] = useState({
-    fullName: '',
+    name: { firstName: '', middleName: '', lastName: '', suffixName: '' } as NameParts,
     email: '',
     phone: '',
     role: (allowedRoles.includes('health_worker') ? 'health_worker' : 'user') as UserRole,
@@ -45,7 +47,7 @@ export default function CreateAccountPage() {
     e.preventDefault();
     setError('');
 
-    if (!form.fullName.trim()) { setError('Full name is required.'); return; }
+    if (!form.name.firstName.trim() || !form.name.lastName.trim()) { setError('First name and last name are required.'); return; }
     if (!form.email.trim() || !form.email.includes('@')) { setError('A valid email address is required.'); return; }
     if (!allowedRoles.includes(form.role)) { setError('You are not allowed to create that role.'); return; }
     const normalizedPhone = form.phone.replace(/[^0-9]/g, '').replace(/^63/, '0');
@@ -61,7 +63,7 @@ export default function CreateAccountPage() {
       const requireVerification = isSuperAdmin ? false : form.requireVerification;
       const created = await createAccount({
         email: form.email.trim(),
-        fullName: form.fullName.trim(),
+        fullName: composeFullName(form.name),
         phone: form.phone.trim(),
         role: form.role,
         password,
@@ -84,7 +86,7 @@ export default function CreateAccountPage() {
     setPassword('');
     setConfirmPassword('');
     setShowPassword(false);
-    setForm((f) => ({ ...f, fullName: '', email: '', phone: '' }));
+    setForm((f) => ({ ...f, name: { firstName: '', middleName: '', lastName: '', suffixName: '' }, email: '', phone: '' }));
   };
 
   const isVerifiedResult = result && (!result.requires_verification || !showOtp);
@@ -166,23 +168,7 @@ export default function CreateAccountPage() {
                 </div>
               )}
 
-              <div>
-                <label htmlFor="fullName" className="block text-sm font-medium text-gray-700 mb-1">
-                  Full name
-                </label>
-                <div className="relative">
-                  <UserIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                  <input
-                    id="fullName"
-                    type="text"
-                    value={form.fullName}
-                    onChange={set('fullName')}
-                    className="input-field pl-9"
-                    placeholder="Juan Dela Cruz"
-                    required
-                  />
-                </div>
-              </div>
+              <NameFields value={form.name} onChange={(name) => setForm((f) => ({ ...f, name }))} />
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>

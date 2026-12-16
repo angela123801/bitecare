@@ -3,10 +3,12 @@ import { Link, useNavigate } from 'react-router-dom';
 import { supabase } from '@/lib/supabase';
 import type { Barangay } from '@/types';
 import { getErrorMessage, normalizePhMobile, isValidPhMobile } from '@/lib/utils';
+import { composeFullName, type NameParts } from '@/lib/nameParts';
+import NameFields from '@/components/shared/NameFields';
 import { useIsMobile } from '@/lib/useIsMobile';
 import {
   Eye, EyeOff, Loader2, ChevronDown, AlertCircle, Lock,
-  Phone, Mail, User as UserIcon, MapPin, CheckCircle2, Home,
+  Phone, Mail, MapPin, CheckCircle2, Home,
 } from 'lucide-react';
 import OtpPanel from '@/components/auth/OtpPanel';
 import InstallAppButton from '@/components/auth/InstallAppButton';
@@ -30,7 +32,7 @@ export default function RegisterPage() {
 
   const [step, setStep] = useState<Step>('form');
   const [form, setForm] = useState({
-    fullName: '',
+    name: { firstName: '', middleName: '', lastName: '', suffixName: '' } as NameParts,
     email: '',
     phone: '',
     address: '',
@@ -89,7 +91,7 @@ export default function RegisterPage() {
     if (loading) return;
     setError('');
 
-    if (!form.fullName.trim()) { setError('Full name is required'); return; }
+    if (!form.name.firstName.trim() || !form.name.lastName.trim()) { setError('First name and last name are required'); return; }
     // Email is optional. When one is given it must look like an address; when
     // the field is left blank registration continues without one.
     const email = form.email.trim();
@@ -114,15 +116,21 @@ export default function RegisterPage() {
       // address derived from the mobile number is used: it is never emailed and
       // never shown, and the profile keeps its email as NULL.
       const authEmail = email || `${normalizedPhone.replace(/\D/g, '')}@phone.bitecare.local`;
+      const composedName = composeFullName({
+        firstName: form.name.firstName.replace(/\s+/g, ' ').trim(),
+        middleName: form.name.middleName.replace(/\s+/g, ' ').trim(),
+        lastName: form.name.lastName.replace(/\s+/g, ' ').trim(),
+        suffixName: form.name.suffixName.replace(/\s+/g, ' ').trim(),
+      });
       const { error: signUpError } = await supabase.auth.signUp({
         email: authEmail,
         password: form.password,
-        options: { data: { full_name: form.fullName.trim() } },
+        options: { data: { full_name: composedName } },
       });
       if (signUpError) throw signUpError;
 
       const { error: completeError } = await supabase.rpc('public_complete_registration', {
-        p_full_name: form.fullName.trim(),
+        p_full_name: composedName,
         p_phone: normalizedPhone,
         p_barangay_id: form.barangayId || null,
         p_address: form.address.trim(),
@@ -255,13 +263,7 @@ export default function RegisterPage() {
                   </p>
                 </div>
 
-                <div>
-                  <label htmlFor="fullName" className="block text-sm font-medium text-gray-700 mb-1">Full name</label>
-                  <div className="relative">
-                    <UserIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                    <input id="fullName" type="text" value={form.fullName} onChange={set('fullName')} className="input-field pl-9" placeholder="Juan Dela Cruz" required />
-                  </div>
-                </div>
+                <NameFields value={form.name} onChange={(name) => setForm((f) => ({ ...f, name }))} autoComplete />
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
@@ -276,7 +278,7 @@ export default function RegisterPage() {
                       This will be your login ID, and your verification code is sent here.
                     </p>
                   </div>
-                  <div>
+                  <div className="sm:col-span-2">
                     <label htmlFor="email" className="block text-sm font-medium text-gray-700 mb-1">
                       Email address <span className="text-gray-400 font-normal">(optional)</span>
                     </label>
