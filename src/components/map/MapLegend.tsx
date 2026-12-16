@@ -1,7 +1,7 @@
 import { FACILITY_TYPE_LABELS, SEVERITY_LABELS } from '@/config/constants';
 import {
   FACILITY_COLORS, FACILITY_GLYPHS, FACILITY_PIN_PATH, FACILITY_PIN_VIEWBOX,
-  INCIDENT_MARKER_COLOR, LOCATION_MARKER_COLOR, SEVERITY_COLORS,
+  LOCATION_MARKER_COLOR, SEVERITY_COLORS,
 } from '@/lib/mapColors';
 import type { Severity } from '@/types';
 import CollapsiblePanel from './CollapsiblePanel';
@@ -59,9 +59,13 @@ export default function MapLegend({ collapsed, onToggle }: MapLegendProps) {
         ))}
 
         <p className="text-[10px] font-semibold text-gray-400 uppercase pt-1.5">Bite reports</p>
-        <div className="flex items-center gap-2">
-          <LegendPin color={INCIDENT_MARKER_COLOR} glyph='<path d="M13 7.5L18.75 17.5H7.25Z" fill="#ffffff" stroke="#ffffff" stroke-width="1.5" stroke-linejoin="round"/>' />
-          <span className="text-xs text-gray-700">Animal bite incident report</span>
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center gap-2">
+            {(Object.keys(SEVERITY_COLORS) as Severity[]).map((s) => (
+              <LegendPin key={s} color={SEVERITY_COLORS[s]} glyph='<path d="M13 7.5L18.75 17.5H7.25Z" fill="#ffffff" stroke="#ffffff" stroke-width="1.5" stroke-linejoin="round"/>' shape="incident" />
+            ))}
+          </div>
+          <span className="text-xs text-gray-700">Animal bite incident report (colored by severity)</span>
         </div>
         <div className="flex items-center gap-2">
           <span
