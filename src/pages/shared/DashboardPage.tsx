@@ -262,7 +262,7 @@ export default function DashboardPage() {
             {role === 'super_admin' && (
               <>
                 <StatsCard label="Healthcare Facilities" value={stats.totalFacilities ?? 0} icon={<Building2 className="w-5 h-5 text-white" />} color="bg-accent-600" />
-                <StatsCard label="Audit Events (7d)" value={stats.weeklyAuditEvents ?? 0} icon={<ShieldCheck className="w-5 h-5 text-white" />} color="bg-accent-700" />
+                <StatsCard label="Activity Events (7d)" value={stats.weeklyAuditEvents ?? 0} icon={<ShieldCheck className="w-5 h-5 text-white" />} color="bg-accent-700" />
               </>
             )}
           </>

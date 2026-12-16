@@ -6,6 +6,14 @@ import { Loader2, Inbox, ChevronLeft, ChevronRight } from 'lucide-react';
 
 const PAGE_SIZE = 25;
 
+/** The beneficiary type shown in the Details column, one of the four roles. */
+const BENEFICIARY_LABELS: Record<string, string> = {
+  super_admin: 'Super Admin',
+  admin: 'Facility Administrator',
+  health_worker: 'Health Worker',
+  user: 'Resident/User',
+};
+
 export default function AuditLogPage() {
   const [logs, setLogs] = useState<AuditLog[]>([]);
   const [loading, setLoading] = useState(true);
@@ -22,7 +30,7 @@ export default function AuditLogPage() {
     setError('');
     let query = supabase
       .from('audit_logs')
-      .select('*, actor:profiles!audit_logs_actor_id_fkey(full_name, email)', { count: 'exact' })
+      .select('*, actor:profiles!audit_logs_actor_id_fkey(full_name, email, role)', { count: 'exact' })
       .order('created_at', { ascending: false })
       .range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE - 1);
 
@@ -50,7 +58,7 @@ export default function AuditLogPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-gray-900">Audit Log</h1>
+        <h1 className="text-2xl font-bold text-gray-900">Activity Log</h1>
         <p className="text-sm text-gray-500 mt-1">{total} events recorded</p>
       </div>
 
@@ -93,8 +101,9 @@ export default function AuditLogPage() {
                       </span>
                     </td>
                     <td className="px-4 py-3 text-gray-600">{l.entity_type.replace(/_/g, ' ')}</td>
-                    <td className="px-4 py-3 text-gray-500 text-xs max-w-[200px] truncate">
-                      {l.new_values ? JSON.stringify(l.new_values) : '-'}
+                    <td className="px-4 py-3 text-gray-500 text-xs">
+                      {(l as unknown as { actor: { role: string } | null }).actor ?
+                        BENEFICIARY_LABELS[(l as unknown as { actor: { role: string } | null }).actor.role] ?? '-' : '-'}
                     </td>
                   </tr>
                 ))}

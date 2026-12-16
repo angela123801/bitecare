@@ -140,7 +140,7 @@ export default function App() {
               <Route path="/admin/education" element={<ProtectedRoute minRole="admin" denyRole="admin"><EducationManagementPage /></ProtectedRoute>} />
 
               {/* Super Admin */}
-              <Route path="/admin/audit-log" element={<ProtectedRoute minRole="super_admin"><AuditLogPage /></ProtectedRoute>} />
+              <Route path="/admin/activity-log" element={<ProtectedRoute minRole="super_admin"><AuditLogPage /></ProtectedRoute>} />
               <Route path="/admin/analytics" element={<ProtectedRoute minRole="super_admin"><AnalyticsPage /></ProtectedRoute>} />
             </Route>
           </Route>

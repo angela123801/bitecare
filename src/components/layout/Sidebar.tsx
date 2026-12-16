@@ -87,7 +87,7 @@ function useNavItems(): NavItem[] {
     { label: 'Users', path: '/admin/users', icon: <Users className="w-5 h-5" /> },
     { label: 'Education', path: '/admin/education', icon: <BookOpen className="w-5 h-5" /> },
     { label: 'Analytics', path: '/admin/analytics', icon: <BarChart3 className="w-5 h-5" /> },
-    { label: 'Audit Log', path: '/admin/audit-log', icon: <ScrollText className="w-5 h-5" /> },
+    { label: 'Activity Log', path: '/admin/activity-log', icon: <ScrollText className="w-5 h-5" /> },
     { label: 'Profile', path: '/profile', icon: <User className="w-5 h-5" /> },
   ];
 }
