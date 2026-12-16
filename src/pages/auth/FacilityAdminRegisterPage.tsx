@@ -20,6 +20,13 @@ import {
 
 type Step = 'form' | 'otp' | 'done';
 
+const COPY_ICON = (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
+    <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+  </svg>
+);
+
 /**
  * Public Facility Administrator account registration. Creates the
  * administrator's ACCOUNT only — no facility is registered or approved here.
@@ -52,6 +59,8 @@ export default function FacilityAdminRegisterPage() {
   const [resendIn, setResendIn] = useState(60);
   const [resetSignal, setResetSignal] = useState(0);
   const [otpInfo, setOtpInfo] = useState('');
+  const [staffId, setStaffId] = useState('');
+  const [copied, setCopied] = useState(false);
 
   const set = (field: string) => (
     e: React.ChangeEvent<HTMLInputElement>
@@ -100,11 +109,13 @@ export default function FacilityAdminRegisterPage() {
 
       // Turns the fresh account into a Facility Administrator account. No
       // facility is created here — that happens after first sign-in.
-      const { error: rpcError } = await supabase.rpc('claim_facility_admin_role', {
+      const { data: claimData, error: rpcError } = await supabase.rpc('claim_facility_admin_role', {
         p_full_name: composedName,
         p_phone: normalizedPhone,
       });
       if (rpcError) throw rpcError;
+      const claimed = claimData as { staff_id?: string | null } | null;
+      if (claimed?.staff_id) setStaffId(claimed.staff_id);
 
       const { data: userData } = await supabase.auth.getUser();
       if (!userData.user) throw new Error('Account was created but no session was established.');
@@ -160,6 +171,19 @@ export default function FacilityAdminRegisterPage() {
     setVerifying(true);
     try {
       await verifyOtp({ purpose: 'verification', otp: code });
+      if (!staffId) {
+        // Fall back to reading the profile directly (the session is the
+        // account owner, so this returns only their own row).
+        const { data: userData } = await supabase.auth.getUser();
+        if (userData.user) {
+          const { data: profile } = await supabase
+            .from('profiles')
+            .select('staff_id')
+            .eq('id', userData.user.id)
+            .maybeSingle();
+          if (profile?.staff_id) setStaffId(profile.staff_id);
+        }
+      }
       setStep('done');
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Verification failed';
@@ -217,7 +241,7 @@ export default function FacilityAdminRegisterPage() {
                       <input id="phone" type="tel" value={form.phone} onChange={set('phone')} className="input-field pl-9" placeholder="09XX XXX XXXX" required />
                     </div>
                     <p className="text-xs text-gray-400 mt-1">
-                      Your verification code is sent here. Sign in with your Staff ID, shown after you first sign in.
+                      Your verification code is sent here. A unique Staff ID is generated for your account and shown after verification.
                     </p>
                   </div>
                   <div>
@@ -293,10 +317,47 @@ export default function FacilityAdminRegisterPage() {
                 <CheckCircle2 className="w-6 h-6 text-success-600" />
               </div>
               <h2 className="text-lg font-bold text-gray-900 mb-2">Account created</h2>
+              <p className="text-sm text-gray-500 mb-5">
+                Your Facility Administrator account is verified.
+              </p>
+
+              {staffId ? (
+                <div className="mb-5 p-4 rounded-xl border-2 border-amber-300 bg-amber-50 text-left">
+                  <p className="text-xs font-semibold text-amber-800 uppercase tracking-wide mb-2">
+                    Save your Staff Login ID — you need it to sign in
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <code className="flex-1 text-lg font-bold text-gray-900 tracking-wide bg-white border border-amber-200 rounded-lg px-3 py-2">
+                      {staffId}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(staffId);
+                        setCopied(true);
+                        window.setTimeout(() => setCopied(false), 2000);
+                      }}
+                      className="btn-secondary px-3 py-2 flex items-center gap-1.5 text-sm"
+                    >
+                      {COPY_ICON}
+                      {copied ? 'Copied' : 'Copy'}
+                    </button>
+                  </div>
+                  <p className="text-xs text-amber-700 mt-2">
+                    Write it down or screenshot this screen. You will enter this
+                    ID (or your email) with your password every time you sign in.
+                  </p>
+                </div>
+              ) : (
+                <div className="mb-5 p-4 rounded-xl border border-primary-200 bg-primary-50 text-left text-sm text-primary-800">
+                  Your Staff Login ID was generated for this account. You can
+                  view it anytime on your profile page after signing in.
+                </div>
+              )}
+
               <p className="text-sm text-gray-500 mb-6">
-                Your Facility Administrator account is verified. Sign in with
-                your email address or Staff ID to register your facility and
-                start the approval process.
+                Sign in with your Staff ID or email address to register your
+                facility and start the approval process.
               </p>
               <button type="button" onClick={() => navigate('/login?role=admin', { replace: true })} className="btn-primary w-full py-2.5">
                 Go to Facility Administrator sign in
