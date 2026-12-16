@@ -3,15 +3,21 @@ import { cn } from '@/lib/utils';
 export interface ColumnDatum {
   label: string;
   value: number;
-  /** Optional different fill (e.g. gray for zero rows or the "unspecified" bucket). */
+  /** Optional different fill (e.g. gray for the "no barangay set" bucket). */
   color?: string;
 }
 
 /**
  * Vertical column chart used by every analytics surface. Categories run along
- * the X axis, values up the Y axis. Long labels rotate diagonally so barangay
- * names stay readable without overlapping; on narrow screens only every nth
- * label is drawn. Columns animate to height and show their value above.
+ * the X axis, values up the Y axis. Label handling (the part that must never
+ * clip or overlap):
+ *  - Short series: labels sit horizontally under their column and wrap onto
+ *    multiple lines, so nothing is truncated.
+ *  - Long series or long names: labels slant diagonally from their column's
+ *    center, spaced so consecutive labels never collide; the full name is
+ *    always in the hover tooltip.
+ * Both modes reserve enough height in the layout — labels are never cut off
+ * by the card below them.
  */
 export default function VerticalColumnChart({
   data,
@@ -24,11 +30,11 @@ export default function VerticalColumnChart({
   height?: number;
 }) {
   const max = Math.max(...data.map((d) => d.value), 1);
-  const longest = Math.max(...data.map((d) => d.label.length), 0);
-  const rotate = longest > 8;
-  // Skip colliding labels on long series; always keep first and last.
-  const stride = data.length <= 14 ? 1 : Math.ceil(data.length / 14);
-  const labelSpace = rotate ? 56 : 24;
+  const longest = data.reduce((m, d) => Math.max(m, d.label.length), 0);
+  const rotate = data.length > 12 || longest > 12;
+  // Long series: show every nth label so diagonal labels keep clear spacing.
+  const stride = data.length <= 16 ? 1 : Math.ceil(data.length / 16);
+  const labelSpace = rotate ? 78 : 44;
 
   return (
     <div>
@@ -71,25 +77,39 @@ export default function VerticalColumnChart({
           </div>
         </div>
       </div>
-      {/* X axis labels */}
-      <div className="flex gap-2" style={{ marginTop: 4, height: labelSpace }}>
+
+      {/* X axis labels — same slot layout as the columns above, so each label
+          sits exactly under its own column. */}
+      <div className="flex gap-2" style={{ marginTop: 6, height: labelSpace }}>
         <div className="w-8 flex-shrink-0" aria-hidden="true" />
         <div className="flex-1 flex justify-around gap-[2px]">
-          {data.map((d, i) => (
-            <div key={d.label} className="flex-1 max-w-[42px] flex justify-center">
-              <span
-                className={cn(
-                  'text-[9px] leading-tight text-gray-500 select-none whitespace-nowrap',
-                  rotate ? 'origin-top-left' : 'text-center truncate w-full',
-                  !(stride === 1 || i % stride === 0 || i === data.length - 1) && 'invisible',
+          {data.map((d, i) => {
+            const visible = stride === 1 || i % stride === 0 || i === data.length - 1;
+            return (
+              <div key={d.label} className="relative flex-1 max-w-[42px]" title={d.label}>
+                {rotate ? (
+                  <span
+                    className={cn(
+                      'absolute top-0 left-1/2 origin-top-left whitespace-nowrap text-[10px] leading-tight text-gray-600 select-none',
+                      !visible && 'invisible',
+                    )}
+                    style={{ transform: 'rotate(38deg) translate(2px, 2px)' }}
+                  >
+                    {d.label}
+                  </span>
+                ) : (
+                  <span
+                    className={cn(
+                      'block w-full text-center whitespace-normal break-words text-[10px] leading-tight text-gray-600 select-none',
+                      !visible && 'invisible',
+                    )}
+                  >
+                    {d.label}
+                  </span>
                 )}
-                style={rotate ? { transform: 'rotate(-40deg) translate(2px, 2px)' } : undefined}
-                title={d.label}
-              >
-                {d.label}
-              </span>
-            </div>
-          ))}
+              </div>
+            );
+          })}
         </div>
       </div>
     </div>
