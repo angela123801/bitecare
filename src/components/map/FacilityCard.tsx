@@ -7,7 +7,7 @@ import {
 import { formatDistance } from '@/lib/geo';
 import type { MapFacility } from '@/lib/facilities';
 import {
-  Building2, Clock, Crosshair, ExternalLink, Info, MapPin, Navigation,
+  Building2, Clock, Crosshair, Info, MapPin, Navigation,
   Phone, ShieldAlert, ShieldCheck, X,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -16,9 +16,7 @@ interface FacilityCardProps {
   facility: MapFacility;
   distanceKm: number | null;
   onClose: () => void;
-  onDirections: () => void;
   onCenter: () => void;
-  onOpenExternal: () => void;
 }
 
 function VerificationBadge({ facility }: { facility: MapFacility }) {
@@ -73,9 +71,7 @@ export default function FacilityCard({
   facility,
   distanceKm,
   onClose,
-  onDirections,
   onCenter,
-  onOpenExternal,
 }: FacilityCardProps) {
   const color = FACILITY_COLORS[facility.type] ?? '#6b7280';
 
@@ -172,14 +168,7 @@ export default function FacilityCard({
         )}
       </div>
 
-      <div className="p-3.5 pt-3 border-t border-gray-100 flex items-center gap-2">
-        <button
-          type="button"
-          onClick={onDirections}
-          className="btn-primary flex-1 flex items-center justify-center gap-2 py-2.5"
-        >
-          <Navigation className="w-4 h-4" /> Get Directions
-        </button>
+      <div className="p-3.5 pt-3 border-t border-gray-100 flex justify-end">
         <button
           type="button"
           onClick={onCenter}
@@ -187,19 +176,10 @@ export default function FacilityCard({
           aria-label="Center the map on this facility"
           className={cn(
             'p-2.5 rounded-lg border border-gray-200 text-gray-600',
-            'hover:bg-gray-50 hover:text-gray-900 transition-colors flex-shrink-0',
+            'hover:bg-gray-50 hover:text-gray-900 transition-colors',
           )}
         >
           <Crosshair className="w-4 h-4" />
-        </button>
-        <button
-          type="button"
-          onClick={onOpenExternal}
-          title="Open in Google Maps"
-          aria-label="Open this facility in Google Maps"
-          className="p-2.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 hover:text-gray-900 transition-colors flex-shrink-0"
-        >
-          <ExternalLink className="w-4 h-4" />
         </button>
       </div>
     </div>

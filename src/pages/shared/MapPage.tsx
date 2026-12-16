@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
-import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from 'react-leaflet';
+import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { supabase } from '@/lib/supabase';
@@ -12,10 +12,7 @@ import { formatDate, cn } from '@/lib/utils';
 import { useMapReports, EMPTY_FILTERS, type MapFilters } from '@/lib/mapReports';
 import { useMapFacilities, facilityMatchesQuery, type MapFacility } from '@/lib/facilities';
 import { distanceKm, type LatLng } from '@/lib/geo';
-import {
-  fetchRoute, geocodePlace, getCurrentPosition, externalNavigationUrl,
-  type GeocodeResult, type RouteResult, type TravelMode,
-} from '@/lib/directions';
+import { getCurrentPosition } from '@/lib/location';
 import { buildHeatPoints } from '@/lib/heatmap';
 import HeatmapLayer from '@/components/map/HeatmapLayer';
 import HeatmapLegend from '@/components/map/HeatmapLegend';
@@ -23,7 +20,6 @@ import MapLegend from '@/components/map/MapLegend';
 import MapControlPanel from '@/components/map/MapControlPanel';
 import FacilityDirectoryPanel from '@/components/map/FacilityDirectoryPanel';
 import FacilityCard from '@/components/map/FacilityCard';
-import DirectionsPanel from '@/components/map/DirectionsPanel';
 import {
   FACILITY_COLORS, FACILITY_GLYPHS, FACILITY_PIN_PATH, FACILITY_PIN_VIEWBOX,
   INCIDENT_MARKER_COLOR, LOCATION_MARKER_COLOR, SEVERITY_COLORS,
@@ -147,20 +143,6 @@ export default function MapPage() {
   const [userLocation, setUserLocation] = useState<LatLng | null>(null);
   const [locationError, setLocationError] = useState('');
 
-  // Directions state
-  const [directionsOpen, setDirectionsOpen] = useState(false);
-  const [origin, setOrigin] = useState<LatLng | null>(null);
-  const [originLabel, setOriginLabel] = useState('');
-  const [originLocating, setOriginLocating] = useState(false);
-  const [originError, setOriginError] = useState('');
-  const [placeQuery, setPlaceQuery] = useState('');
-  const [placeResults, setPlaceResults] = useState<GeocodeResult[]>([]);
-  const [placeSearching, setPlaceSearching] = useState(false);
-  const [travelMode, setTravelMode] = useState<TravelMode>('driving');
-  const [route, setRoute] = useState<RouteResult | null>(null);
-  const [routing, setRouting] = useState(false);
-  const [routeError, setRouteError] = useState('');
-
   const mapRef = useRef<L.Map | null>(null);
   const { reports, loading: reportsLoading, error: reportsError } = useMapReports(filters);
   const { facilities, loading: facilitiesLoading, error: facilitiesError } = useMapFacilities();
@@ -258,9 +240,6 @@ export default function MapPage() {
 
   const selectFacility = useCallback((facility: MapFacility) => {
     setSelectedFacility(facility);
-    setDirectionsOpen(false);
-    setRoute(null);
-    setRouteError('');
     mapRef.current?.flyTo([facility.latitude, facility.longitude], 16, { duration: 0.6 });
   }, []);
 
@@ -273,152 +252,10 @@ export default function MapPage() {
     );
   }, [selectedFacility]);
 
-  const runRoute = useCallback(
-    async (from: LatLng, to: LatLng, mode: TravelMode) => {
-      setRouting(true);
-      setRouteError('');
-      try {
-        setRoute(await fetchRoute(from, to, mode));
-      } catch (err) {
-        setRoute(null);
-        setRouteError(err instanceof Error ? err.message : 'Could not calculate a route.');
-      } finally {
-        setRouting(false);
-      }
-    },
-    [],
-  );
-
-  const handleGetDirections = useCallback(() => {
-    if (!selectedFacility) return;
-    setDirectionsOpen(true);
-    setRoute(null);
-    setRouteError('');
-    const destination = { lat: selectedFacility.latitude, lng: selectedFacility.longitude };
-    if (origin) {
-      runRoute(origin, destination, travelMode);
-    } else if (userLocation) {
-      setOrigin(userLocation);
-      setOriginLabel('Your current location');
-      runRoute(userLocation, destination, travelMode);
-    } else {
-      // No starting point yet: ask for one, without blocking the panel.
-      setOriginLocating(true);
-      setOriginError('');
-      getCurrentPosition()
-        .then((pos) => {
-          setOrigin(pos);
-          setOriginLabel('Your current location');
-          setUserLocation(pos);
-          mapRef.current?.flyTo([pos.lat, pos.lng], 14, { duration: 0.6 });
-          return runRoute(pos, destination, travelMode);
-        })
-        .catch((err) => {
-          setOriginError(
-            typeof err === 'object' && err && 'message' in err
-              ? String((err as { message: unknown }).message)
-              : 'Could not get your location. Enter a starting point instead.',
-          );
-        })
-        .finally(() => setOriginLocating(false));
-    }
-  }, [selectedFacility, origin, userLocation, travelMode, runRoute]);
-
-  const handleUseMyLocationForRoute = useCallback(() => {
-    if (!selectedFacility) return;
-    setOriginLocating(true);
-    setOriginError('');
-    getCurrentPosition()
-      .then((pos) => {
-        setOrigin(pos);
-        setOriginLabel('Your current location');
-        setUserLocation(pos);
-        return runRoute(pos, { lat: selectedFacility.latitude, lng: selectedFacility.longitude }, travelMode);
-      })
-      .catch((err) => {
-        setOriginError(
-          typeof err === 'object' && err && 'message' in err
-            ? String((err as { message: unknown }).message)
-            : 'Could not get your location. Enter a starting point instead.',
-        );
-      })
-      .finally(() => setOriginLocating(false));
-  }, [selectedFacility, travelMode, runRoute]);
-
-  const handleModeChange = useCallback(
-    (mode: TravelMode) => {
-      setTravelMode(mode);
-      if (selectedFacility && origin) {
-        runRoute(origin, { lat: selectedFacility.latitude, lng: selectedFacility.longitude }, mode);
-      }
-    },
-    [selectedFacility, origin, runRoute],
-  );
-
-  // Place search for the starting point, debounced so typing stays smooth.
-  useEffect(() => {
-    if (!directionsOpen) return;
-    const q = placeQuery.trim();
-    if (q.length < 3) {
-      setPlaceResults([]);
-      setPlaceSearching(false);
-      return;
-    }
-    let active = true;
-    setPlaceSearching(true);
-    const timer = setTimeout(() => {
-      geocodePlace(q)
-        .then((results) => {
-          if (active) setPlaceResults(results);
-        })
-        .catch(() => {
-          if (active) setPlaceResults([]);
-        })
-        .finally(() => {
-          if (active) setPlaceSearching(false);
-        });
-    }, 450);
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [placeQuery, directionsOpen]);
-
-  const handleSelectPlace = useCallback(
-    (result: GeocodeResult) => {
-      if (!selectedFacility) return;
-      const start = { lat: result.lat, lng: result.lng };
-      setOrigin(start);
-      setOriginLabel(result.label);
-      setPlaceResults([]);
-      setPlaceQuery('');
-      runRoute(start, { lat: selectedFacility.latitude, lng: selectedFacility.longitude }, travelMode);
-    },
-    [selectedFacility, travelMode, runRoute],
-  );
-
-  const openExternal = useCallback(
-    (facility: MapFacility) => {
-      const url = externalNavigationUrl(
-        { lat: facility.latitude, lng: facility.longitude },
-        travelMode,
-        origin,
-      );
-      window.open(url, '_blank', 'noopener,noreferrer');
-    },
-    [travelMode, origin],
-  );
-
   const clearFacilityFilters = useCallback(() => {
     setQuery('');
     setCategory('');
     setSortByDistance(false);
-  }, []);
-
-  const endRoute = useCallback(() => {
-    setDirectionsOpen(false);
-    setRoute(null);
-    setRouteError('');
   }, []);
 
   return (
@@ -434,7 +271,7 @@ export default function MapPage() {
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
         />
         <MapBridge onReady={handleMapReady} />
-        <MapResizer deps={[directoryOpen, directionsOpen, Boolean(selectedFacility)]} />
+        <MapResizer deps={[directoryOpen, Boolean(selectedFacility)]} />
 
         <HeatmapLayer points={heatPoints} visible={showHeatmap && !reportsLoading} />
 
@@ -448,14 +285,7 @@ export default function MapPage() {
             />
           ))}
 
-        {route && route.geometry.length > 1 && (
-          <Polyline
-            positions={route.geometry}
-            pathOptions={{ color: '#2563eb', weight: 5, opacity: 0.85, lineCap: 'round' }}
-          />
-        )}
-
-        {origin && <Marker position={[origin.lat, origin.lng]} icon={originIcon} />}
+        {userLocation && <Marker position={[userLocation.lat, userLocation.lng]} icon={originIcon} />}
 
         {showMarkers &&
           visibleReports.map((r) => (
@@ -498,9 +328,9 @@ export default function MapPage() {
       <div
         className={cn(
           'absolute top-28 left-3 z-[1000] flex flex-col items-start gap-2 w-[17rem] max-w-[calc(100vw-1.5rem)] pointer-events-none sm:top-3',
-          // On phones the details/directions card occupies the bottom of the
+          // On phones the facility details card occupies the bottom of the
           // screen, so the control column stops above it instead of hiding behind it.
-          selectedFacility || directionsOpen
+          selectedFacility
             ? 'bottom-[calc(16rem+env(safe-area-inset-bottom,0px))] lg:bottom-4'
             : 'bottom-4',
         )}
@@ -605,46 +435,17 @@ export default function MapPage() {
       </div>
 
       {/*
-        Facility details and directions share one stack in the bottom-right on
-        desktop and across the bottom on phones, above the mobile navigation bar.
-        Only one of them is ever visible, so they cannot overlap each other.
+        Facility details appear in the bottom-right on desktop and across the
+        bottom on phones, above the mobile navigation bar.
       */}
-      {(selectedFacility || directionsOpen) && (
-        <div className="absolute z-[1001] bottom-[calc(5rem+env(safe-area-inset-bottom,0px))] left-3 right-3 flex flex-col items-stretch gap-2 pointer-events-none lg:bottom-4 lg:left-auto lg:right-4 lg:items-end">
-          {directionsOpen && selectedFacility ? (
-            <DirectionsPanel
-              facility={selectedFacility}
-              origin={origin}
-              originLabel={originLabel}
-              locating={originLocating}
-              locationError={originError}
-              onUseMyLocation={handleUseMyLocationForRoute}
-              searchQuery={placeQuery}
-              onSearchQueryChange={setPlaceQuery}
-              searchResults={placeResults}
-              searching={placeSearching}
-              onSelectSearchResult={handleSelectPlace}
-              mode={travelMode}
-              onModeChange={handleModeChange}
-              route={route}
-              routing={routing}
-              routeError={routeError}
-              onRetryRoute={() =>
-                origin && runRoute(origin, { lat: selectedFacility.latitude, lng: selectedFacility.longitude }, travelMode)
-              }
-              onEndRoute={endRoute}
-              onOpenExternal={() => openExternal(selectedFacility)}
-            />
-          ) : selectedFacility ? (
-            <FacilityCard
-              facility={selectedFacility}
-              distanceKm={distanceToSelected}
-              onClose={() => setSelectedFacility(null)}
-              onDirections={handleGetDirections}
-              onCenter={centerSelected}
-              onOpenExternal={() => openExternal(selectedFacility)}
-            />
-          ) : null}
+      {selectedFacility && (
+        <div className="absolute z-[1001] bottom-[calc(5rem+env(safe-area-inset-bottom,0px))] left-3 right-3 flex flex-col items-stretch pointer-events-none lg:bottom-4 lg:left-auto lg:right-4 lg:items-end">
+          <FacilityCard
+            facility={selectedFacility}
+            distanceKm={distanceToSelected}
+            onClose={() => setSelectedFacility(null)}
+            onCenter={centerSelected}
+          />
         </div>
       )}
 
