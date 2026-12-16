@@ -5,7 +5,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { REPORT_STATUS_LABELS, REPORT_STATUS_COLORS, SEVERITY_LABELS, SEVERITY_COLORS, ANIMAL_TYPE_LABELS } from '@/config/constants';
 import { formatDate, getErrorMessage, reportReference } from '@/lib/utils';
 import type { BiteReport, HealthcareFacility } from '@/types';
-import { Search, Loader2, Filter, ChevronLeft, ChevronRight, Inbox, Eye, Building2, MapPin } from 'lucide-react';
+import { Search, Loader2, Filter, ChevronLeft, ChevronRight, Inbox, Eye, Building2, MapPin, Trash2, X, CheckCircle2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 const PAGE_SIZE = 20;
@@ -82,6 +82,34 @@ export default function AllReportsPage({ detailPath = '/admin/reports', title = 
   const [searchInput, setSearchInput] = useState('');
   const [error, setError] = useState('');
   const [barangayFilter, setBarangayFilter] = useState<string>('all');
+  const [deleteTarget, setDeleteTarget] = useState<BiteReport | null>(null);
+  const [deleteReason, setDeleteReason] = useState('');
+  const [deleteNote, setDeleteNote] = useState('');
+  const [deleting, setDeleting] = useState(false);
+
+  async function submitDelete() {
+    if (!deleteTarget || deleting) return;
+    setDeleting(true);
+    setError('');
+    const { data, error: rpcErr } = await supabase.rpc('super_admin_delete_report', {
+      p_report_id: deleteTarget.id,
+      p_reason: deleteReason.trim(),
+    });
+    if (rpcErr) {
+      setError(getErrorMessage(rpcErr, 'The report could not be deleted.'));
+    } else {
+      const summary = data as { patient_name?: string } | null;
+      const paths = (summary?.photo_storage_paths as string[] | null) ?? [];
+      setDeleteNote(
+        `Report for ${summary?.patient_name ?? deleteTarget.patient_name} permanently deleted.` +
+        (paths.length > 0 ? ` ${paths.length} photo file(s) remain in the bite-photos storage bucket and can be removed in the Supabase Dashboard.` : ''),
+      );
+      setDeleteTarget(null);
+      setDeleteReason('');
+      fetchReports();
+    }
+    setDeleting(false);
+  }
 
   useEffect(() => {
     fetchReports();
@@ -248,6 +276,12 @@ export default function AllReportsPage({ detailPath = '/admin/reports', title = 
       {error && (
         <div className="p-3 rounded-lg bg-danger-50 border border-danger-200 text-danger-700 text-sm">{error}</div>
       )}
+      {deleteNote && (
+        <div className="p-3 rounded-lg bg-success-50 border border-success-200 text-success-700 text-sm flex items-center justify-between gap-3">
+          <span className="flex items-center gap-2"><CheckCircle2 className="w-4 h-4 flex-shrink-0" />{deleteNote}</span>
+          <button onClick={() => setDeleteNote('')} className="text-success-500 hover:text-success-700"><X className="w-4 h-4" /></button>
+        </div>
+      )}
 
       {loading ? (
         <div className="flex justify-center py-12">
@@ -271,6 +305,7 @@ export default function AllReportsPage({ detailPath = '/admin/reports', title = 
                   <th className="text-left px-4 py-3 font-medium text-gray-600">Severity</th>
                   <th className="text-left px-4 py-3 font-medium text-gray-600">Status</th>
                   <th className="text-left px-4 py-3 font-medium text-gray-600">Reporter</th>
+                  {isSuperAdmin && <th className="text-right px-4 py-3 font-medium text-gray-600">Action</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-50">
@@ -311,6 +346,17 @@ export default function AllReportsPage({ detailPath = '/admin/reports', title = 
                         </span>
                       )}
                     </td>
+                    {isSuperAdmin && (
+                      <td className="px-4 py-3 text-right">
+                        <button
+                          onClick={() => { setDeleteTarget(r); setDeleteReason(''); }}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-danger-600 bg-danger-50 hover:bg-danger-100 transition-colors"
+                          title="Permanently delete this report and its linked records"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" /> Delete
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -340,6 +386,44 @@ export default function AllReportsPage({ detailPath = '/admin/reports', title = 
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {/* Super Admin permanent-delete confirmation. The database function
+          re-checks the caller's role, so this dialog only gates the request. */}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={() => !deleting && setDeleteTarget(null)}>
+          <div className="bg-white rounded-xl shadow-xl max-w-md w-full p-6" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-lg bg-danger-50 text-danger-600 flex items-center justify-center flex-shrink-0">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <h3 className="text-base font-semibold text-gray-900">Permanently delete this report?</h3>
+                <p className="text-sm text-gray-500 mt-1">
+                  This removes <span className="font-medium text-gray-700">{deleteTarget.patient_name}</span>'s report
+                  ({reportReference(deleteTarget.id)}) and everything linked to it — vaccination records,
+                  assignments, status history, photos and related notifications. This cannot be undone.
+                </p>
+              </div>
+            </div>
+            <label className="block text-sm font-medium text-gray-700 mt-4 mb-1" htmlFor="delete-reason">Reason (recorded in the audit log)</label>
+            <textarea
+              id="delete-reason"
+              value={deleteReason}
+              onChange={(e) => setDeleteReason(e.target.value)}
+              rows={2}
+              placeholder="e.g. beta test data"
+              className="input-field resize-none"
+            />
+            <div className="flex justify-end gap-2 mt-5">
+              <button onClick={() => setDeleteTarget(null)} disabled={deleting} className="btn-secondary">Cancel</button>
+              <button onClick={submitDelete} disabled={deleting} className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-danger-600 text-white text-sm font-medium hover:bg-danger-700 transition-colors disabled:opacity-50">
+                {deleting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
+                {deleting ? 'Deleting…' : 'Delete permanently'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>
