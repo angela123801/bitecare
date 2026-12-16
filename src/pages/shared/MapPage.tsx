@@ -25,7 +25,8 @@ import FacilityDirectoryPanel from '@/components/map/FacilityDirectoryPanel';
 import FacilityCard from '@/components/map/FacilityCard';
 import DirectionsPanel from '@/components/map/DirectionsPanel';
 import {
-  FACILITY_COLORS, FACILITY_GLYPHS, INCIDENT_MARKER_COLOR, LOCATION_MARKER_COLOR, SEVERITY_COLORS,
+  FACILITY_COLORS, FACILITY_GLYPHS, FACILITY_PIN_PATH, FACILITY_PIN_VIEWBOX,
+  INCIDENT_MARKER_COLOR, LOCATION_MARKER_COLOR, SEVERITY_COLORS,
 } from '@/lib/mapColors';
 import { Loader2, AlertCircle, Menu, X, Building2 } from 'lucide-react';
 
@@ -49,14 +50,14 @@ function getFacilityIcon(type: string, selected = false) {
     const width = 30;
     const height = 40;
     const glyph = FACILITY_GLYPHS[type] ?? FACILITY_GLYPHS.hospital;
-    // Pin shape identical to the incident markers, sized in viewBox units
-    // (26x34 pin + shadow tip ≈ 40px tall) so all categories align evenly.
+    // Classic round-headed map pin (circle + tapered stem), shared with the
+    // legend so the two cannot drift. Incident markers keep the teardrop.
     facilityIconCache[key] = L.divIcon({
       className: '',
       html: `<div style="transform:translateY(${selected ? -8 : 0}px);transition:transform 150ms ease;filter:drop-shadow(0 2px 3px rgba(0,0,0,0.35));position:relative;">
-        <svg width="${width}" height="${height}" viewBox="0 0 26 38" xmlns="http://www.w3.org/2000/svg">
-          <path d="M13 0C5.8 0 0 5.8 0 13c0 9.7 13 21 13 21s13-11.3 13-21C26 5.8 20.2 0 13 0z" fill="${color}" stroke="#ffffff" stroke-width="2.5"/>
-          <g transform="translate(4.5,4.5) scale(0.72)"><svg width="24" height="24" viewBox="0 0 24 24" fill="#ffffff">${glyph}</svg></g>
+        <svg width="${width}" height="${height}" viewBox="${FACILITY_PIN_VIEWBOX}" xmlns="http://www.w3.org/2000/svg">
+          <path d="${FACILITY_PIN_PATH}" fill="${color}" stroke="#ffffff" stroke-width="2.5" stroke-linejoin="round"/>
+          <g transform="translate(4.5,2.5) scale(0.72)"><svg width="24" height="24" viewBox="0 0 24 24" fill="#ffffff">${glyph}</svg></g>
         </svg>
         ${selected ? '<circle cx="13" cy="37" r="2.5" fill="' + color + '" stroke="#ffffff" stroke-width="1.5"/>' : ''}
       </div>`,

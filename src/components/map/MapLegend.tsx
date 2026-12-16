@@ -1,6 +1,7 @@
 import { FACILITY_TYPE_LABELS, SEVERITY_LABELS } from '@/config/constants';
 import {
-  FACILITY_COLORS, FACILITY_GLYPHS, INCIDENT_MARKER_COLOR, LOCATION_MARKER_COLOR, SEVERITY_COLORS,
+  FACILITY_COLORS, FACILITY_GLYPHS, FACILITY_PIN_PATH, FACILITY_PIN_VIEWBOX,
+  INCIDENT_MARKER_COLOR, LOCATION_MARKER_COLOR, SEVERITY_COLORS,
 } from '@/lib/mapColors';
 import type { Severity } from '@/types';
 import CollapsiblePanel from './CollapsiblePanel';
@@ -15,24 +16,26 @@ interface MapLegendProps {
 const FACILITY_LEGEND_TYPES = ['animal_bite_center'];
 
 /** A miniature copy of the actual map pin: same shape, color and glyph. */
-function LegendPin({ color, glyph, selected = false }: { color: string; glyph?: string; selected?: boolean }) {
+function LegendPin({ color, glyph, shape = 'facility', selected = false }: { color: string; glyph?: string; shape?: 'facility' | 'incident'; selected?: boolean }) {
+  const d = shape === 'facility' ? FACILITY_PIN_PATH : 'M13 0C5.8 0 0 5.8 0 13c0 9.7 13 21 13 21s13-11.3 13-21C26 5.8 20.2 0 13 0z';
   return (
     <svg
       width={18}
       height={26}
-      viewBox="0 0 26 38"
+      viewBox={shape === 'facility' ? FACILITY_PIN_VIEWBOX : '0 0 26 38'}
       className="flex-shrink-0"
       aria-hidden="true"
       style={{ filter: 'drop-shadow(0 1px 1px rgba(0,0,0,0.3))' }}
     >
       <path
-        d="M13 0C5.8 0 0 5.8 0 13c0 9.7 13 21 13 21s13-11.3 13-21C26 5.8 20.2 0 13 0z"
+        d={d}
         fill={color}
         stroke="#ffffff"
         strokeWidth="2.5"
+        strokeLinejoin="round"
       />
       {glyph && (
-        <g transform="translate(4.5,4.5) scale(0.72)">
+        <g transform={shape === 'facility' ? 'translate(4.5,2.5) scale(0.72)' : 'translate(4.5,4.5) scale(0.72)'}>
           <svg width="24" height="24" viewBox="0 0 24 24" fill="#ffffff">{glyph}</svg>
         </g>
       )}
@@ -48,7 +51,7 @@ export default function MapLegend({ collapsed, onToggle }: MapLegendProps) {
         <p className="text-[10px] font-semibold text-gray-400 uppercase">Healthcare facilities</p>
         {FACILITY_LEGEND_TYPES.map((type) => (
           <div key={type} className="flex items-center gap-2">
-            <LegendPin color={FACILITY_COLORS[type]} glyph={FACILITY_GLYPHS[type]} />
+            <LegendPin color={FACILITY_COLORS[type]} glyph={FACILITY_GLYPHS[type]} shape="facility" />
             <span className="text-xs text-gray-700">
               {FACILITY_TYPE_LABELS[type] ?? type}s
             </span>

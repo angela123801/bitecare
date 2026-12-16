@@ -20,6 +20,14 @@ export const FACILITY_COLORS: Record<string, string> = {
 /** Bite-incident markers are orange regardless of severity. */
 export const INCIDENT_MARKER_COLOR = '#f97316';
 
+/**
+ * Facility pins use a classic round-headed map pin: a solid circular head
+ * with a narrow, tapered, pointed stem — NOT the teardrop shape used for
+ * incident markers. Drawn in a 26x38 viewBox; the tip sits at (13, 36).
+ */
+export const FACILITY_PIN_PATH = 'M13 36L10 21A9.5 9.5 0 1 1 16 21Z';
+export const FACILITY_PIN_VIEWBOX = '0 0 26 38';
+
 /** The user's current-location marker is purple. */
 export const LOCATION_MARKER_COLOR = '#9333ea';
 
